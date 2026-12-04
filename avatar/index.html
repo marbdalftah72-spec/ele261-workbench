@@ -1,165 +1,197 @@
 <!DOCTYPE html>
 <html lang="ar" dir="rtl">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<title>د. أحمد مجدي — CogitoLearn</title>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<link rel="icon" href="../app/icon-192.png">
+<title>الدكتور أحمد مجدي — CogitoLearn</title>
 <style>
-  * { box-sizing: border-box; margin: 0; padding: 0; }
-  html, body { height: 100%; }
-  body {
-    background: #000;
-    color: #fff;
-    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
-    min-height: 100vh;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    padding: 16px;
-    text-align: center;
-  }
-  h1 { font-size: 1.3rem; font-weight: 700; margin-bottom: 10px; }
-  /* Waist-up framing: the video occupies the upper-center of a pure-black
-     stage so the pyramid reflection shows head + torso only. */
-  .stage {
-    width: min(92vw, 420px);
-    aspect-ratio: 3 / 4;
-    background: #000;
-    display: flex;
-    align-items: flex-start;
-    justify-content: center;
-    overflow: hidden;
-  }
-  #anamVideo {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    object-position: center top;
-    background: #000;
-  }
-  #status {
-    min-height: 1.4em;
-    color: #bbb;
-    font-size: 0.95rem;
-    margin: 14px 0 6px;
-  }
-  button#startBtn {
-    display: block;
-    width: min(88vw, 360px);
-    min-height: 64px;
-    padding: 18px;
-    margin: 10px 0;
-    border: none;
-    border-radius: 14px;
-    background: #c9a227;
-    color: #000;
-    font-size: 1.25rem;
-    font-weight: 700;
-    cursor: pointer;
-  }
-  button#startBtn:disabled { opacity: 0.55; cursor: default; }
-  button#stopBtn {
-    display: block;
-    width: min(88vw, 360px);
-    min-height: 52px;
-    padding: 14px;
-    margin: 6px 0;
-    border-radius: 14px;
-    background: #1c1c1e;
-    color: #fff;
-    border: 1px solid #444;
-    font-size: 1.05rem;
-    cursor: pointer;
-  }
-  button#stopBtn:disabled { opacity: 0.45; cursor: default; }
-  a.fallback {
-    display: block;
-    margin-top: 12px;
-    color: #888;
-    font-size: 0.85rem;
-    text-decoration: underline;
-  }
-  small { color: #777; margin-top: 10px; font-size: 0.85rem; }
+*{box-sizing:border-box}
+html,body{margin:0;background:#000;color:#eee;font-family:system-ui,"Segoe UI",Tahoma,Arial,sans-serif}
+#wrap{padding:20px;max-width:640px;margin:0 auto}
+header{text-align:center;margin-bottom:18px}
+header img{width:150px;height:150px;border-radius:50%;object-fit:cover;border:3px solid #1a7fd0;background:#111}
+h1{font-size:24px;margin:12px 0 4px;color:#fff}
+.sub{color:#6cf;font-size:15px;margin:0}
+form{display:flex;gap:8px;margin-top:18px}
+input[type=text]{flex:1;padding:14px;font-size:18px;border-radius:10px;border:1px solid #444;background:#111;color:#fff;min-width:0}
+button{padding:12px 16px;font-size:16px;border-radius:10px;border:0;background:#1a7fd0;color:#fff;cursor:pointer}
+button.sec{background:#333}
+#mic{display:none}
+#loadnote{margin-top:14px;color:#fc6;line-height:1.8}
+#player{display:none;margin-top:20px}
+#stage{display:flex;align-items:center;justify-content:center;background:#000}
+#vid{width:min(100%,480px);aspect-ratio:1/1;max-width:100%;background:#000;object-fit:contain;border-radius:12px}
+#answer{margin-top:14px;line-height:1.9;font-size:17px;background:#101010;border:1px solid #262626;border-radius:12px;padding:14px 16px}
+#bar{display:flex;gap:8px;justify-content:center;padding:12px 0 0;flex-wrap:wrap}
+#msg{margin-top:18px;line-height:1.8}
+#msg .sug{display:block;width:100%;text-align:right;margin:8px 0;background:#1b1b1b;border:1px solid #333;color:#eee}
 </style>
 </head>
 <body>
-  <h1>د. أحمد مجدي — CogitoLearn</h1>
-
-  <div class="stage">
-    <video id="anamVideo" autoplay playsinline></video>
+<div id="wrap">
+  <header>
+    <img src="../app/icon-512.png" alt="الدكتور أحمد مجدي">
+    <h1>الدكتور أحمد مجدي</h1>
+    <p class="sub">نموذج CogitoLearn — بيشتغل من غير باقة</p>
+  </header>
+  <form id="f"><input type="text" id="q" placeholder="اكتب سؤالك هنا..." autocomplete="off"><button type="button" id="mic" class="sec" title="اسأل بصوتك">🎤</button><button>اسأل</button></form>
+  <div id="loadnote">جارٍ التحميل…</div>
+  <script>document.getElementById("f").onsubmit=function(e){e.preventDefault();document.getElementById("loadnote").style.display="block";};</script>
+  <div id="player">
+    <div id="stage"><video id="vid" playsinline preload="auto" controls></video></div>
+    <div id="answer"></div>
+    <div id="bar">
+      <button id="replay">↻ إعادة</button>
+      <button id="back" class="sec">سؤال جديد</button>
+    </div>
   </div>
-
-  <div id="status">جاهز — اضغط «ابدأ الكلام» للتحدث مع الدكتور</div>
-
-  <button id="startBtn" onclick="startAvatar()">🎙️ ابدأ الكلام</button>
-  <button id="stopBtn" onclick="stopAvatar()" disabled>⏹️ إيقاف</button>
-
-  <small>البث الحي محتاج إنترنت، وبيستهلك من دقائق الخطة طول ما هو شغال — اقفل الصفحة أو دوس «إيقاف» أول ما تخلّص</small>
-  <a class="fallback" href="https://lab.anam.ai/share/qAFS-hutT-BTi-1-7dMvp" target="_blank" rel="noopener">لو البث ما اشتغلش: رابط الطوارئ</a>
-
+  <div id="msg"></div>
+</div>
 <script>
-  // Phone-test build: no local server — the page creates the Anam client
-  // directly with the demo API key (unsafe_createClientWithApiKey).
-  const API_KEY = "ZWM0YjdiZDUtYjQwMC00M2RmLWFmOTYtZWEyODQzMjlhN2Y3Okc5QUhNRzZ0dVBzZUw4QkZINFBwR0xNYXc1V3U4L29qaVFOajMyeWVlMGs9";
-  const PERSONA_ID = "98a2934a-218d-55b5-831a-83e0be67ddcf";
-
-  let client = null;
-
-  function setStatus(text) {
-    document.getElementById("status").textContent = text;
+"use strict";
+const STOP = "في من على الى عن مع هو هي هم انا انت نحن هذا هذه هاذا ده دي دا دول ذلك تلك التي الذي اللي ان كان كانت يكون ايه اي ما ماذا هل يعني يا او ثم لكن بس قد لقد كل بعض فيه فيها فيهم عليه عليها له لها لهم به بها بيه ليا لي عندك عندكم عند انتم حضرتك دكتور ممكن لو لازم برضه كمان تقدر تقدروا قوللي قولي اشرح لي لنا لينا بتاعت بتاع مشروعكم مشروعنا مشروع بين بينه بينها بينكم بينهم مين هتعملوا عايز عاوز كده دلوقتي النهارده نفس برا".split(" ");
+const SYN = [
+ ["ازاي","كيف","كيفيه","طريقه"],
+ ["كام","كم"],
+ ["بكام","بكم"],
+ ["تكلفه","تكاليف","تكلف","تكلفتها","ثمن","ميزانيه","فلوس","مبلغ","مصاريف","مصروفات"],
+ ["ليه","لماذا","لما","علاش","سبب"],
+ ["رد","يرد","بيرد","ترد","بترد","جاوب","يجاوب","بيجاوب","تجاوب","بتجاوب","اجاب","يجيب","بيجيب","اجابه","اجابات","جواب","اجوبه"],
+ ["شغل","يشتغل","بيشتغل","تشتغل","بتشتغل","اشتغال","شغاله","شغال","يعمل","بيعمل","تعمل","بتعمل","عمل","تعمل","اداء","وظيفه"],
+ ["نموذج","موديل","مودل","نظام","ذكاء","اصطناعي","ai","llm","بوت","شات","روبوت"],
+ ["بيبرز","pepper","peppers","بيبر","بيبرس","بيبار","بيبرز"],
+ ["جوست","ghost","غوست","جوسط","شبح","جهوست"],
+ ["هولوجرام","hologram","هولوغرام","هولجرام","ثلاثي","3d","مجسم"],
+ ["زجاج","لوح","شفاف","شاشه","عاكس","مرايا","انعكاس","يعكس","بيعكس"]
+];
+const CANON = {};
+function norm(s){
+  s = String(s).toLowerCase()
+   .replace(/[\u064B-\u065F\u0670\u0640]/g,"")
+   .replace(/['’`´]/g,"")
+   .replace(/[أإآٱ]/g,"ا").replace(/ى/g,"ي").replace(/ة/g,"ه").replace(/ؤ/g,"و").replace(/ئ/g,"ي")
+   .replace(/[^\p{L}\p{N}\s]/gu," ").replace(/\s+/g," ").trim();
+  return s;
+}
+const STOPS = new Set(STOP.map(norm));
+SYN.forEach(g=>{ const c=norm(g[0]); g.forEach(w=>{ CANON[norm(w)]=c; }); });
+function stripAl(w){ return (w.startsWith("ال") && w.length>4) ? w.slice(2) : w; }
+function tokens(text){
+  const out=[];
+  for(let w of norm(text).split(" ")){
+    if(!w) continue;
+    let cand=[w];
+    if(w.length>3 && "وفبل".includes(w[0])) cand.push(w.slice(1));
+    let pick=w;
+    for(const c of cand){ if(CANON[c]||STOPS.has(c)){ pick=c; break; } }
+    pick=stripAl(pick);
+    if(CANON[pick]) pick=CANON[pick];
+    if(STOPS.has(pick) || pick.length<2) continue;
+    out.push(pick);
   }
-
-  async function startAvatar() {
-    const startBtn = document.getElementById("startBtn");
-    const stopBtn = document.getElementById("stopBtn");
-    startBtn.disabled = true;
-    setStatus("جاري الاتصال بالدكتور...");
-
-    try {
-      // Load the Anam JS SDK and create the client directly with the
-      // API key + the doctor's persona (no server round-trip).
-      // Signature verified against the SDK source (v4.30.1):
-      // unsafe_createClientWithApiKey(apiKey, personaConfig, options?)
-      // — the 2nd argument IS the personaConfig object.
-      const { unsafe_createClientWithApiKey } = await import("https://esm.sh/@anam-ai/js-sdk");
-      client = unsafe_createClientWithApiKey(API_KEY, { personaId: PERSONA_ID });
-
-      // Stream the doctor into our own video element.
-      await client.streamToVideoElement("anamVideo");
-
-      setStatus("الدكتور معاك دلوقتي — اتكلم");
-      stopBtn.disabled = false;
-    } catch (e) {
-      client = null;
-      setStatus("حصلت مشكلة في الاتصال — جرّب تاني، أو استخدم رابط الطوارئ اللي تحت");
-      startBtn.disabled = false;
-      stopBtn.disabled = true;
-    }
-  }
-
-  async function stopAvatar() {
-    const startBtn = document.getElementById("startBtn");
-    const stopBtn = document.getElementById("stopBtn");
-    if (client) {
-      try { await client.stopStreaming(); } catch (e) { /* already stopped */ }
-      client = null;
-    }
-    setStatus("اتوقف البث — اضغط «ابدأ الكلام» لو عايز تكمل");
-    startBtn.disabled = false;
-    stopBtn.disabled = true;
-  }
-
-  // The plan meters minutes while streaming, so stop the stream as soon
-  // as the page is closed or hidden away.
-  function stopOnLeave() {
-    if (client) {
-      try { client.stopStreaming(); } catch (e) { /* ignore */ }
-      client = null;
-    }
-  }
-  window.addEventListener("pagehide", stopOnLeave);
-  window.addEventListener("beforeunload", stopOnLeave);
+  return out;
+}
+const AW=0.35; const VOCAB=new Set(); let DOCS=[], IDF={}, THR=0.4, MARGIN=0.12, ANS=[];
+function tf(toks){const m={};toks.forEach(t=>m[t]=(m[t]||0)+1);return m;}
+function build(data){
+  ANS=(data.answers||[]).filter(a=>a&&a.id&&a.question); if(data.threshold) THR=data.threshold; if(data.margin!=null) MARGIN=data.margin;
+  DOCS=ANS.map(a=>{
+    const qt=tokens(a.question);
+    const st=tokens((a.synonyms||[]).join(" "));
+    const at=tokens(a.answer||"");
+    return {a, q:qt, all:qt.concat(st), at};
+  });
+  const N=DOCS.length, df={};
+  DOCS.forEach(d=>new Set(d.all.concat(d.at)).forEach(t=>df[t]=(df[t]||0)+1));
+  Object.keys(df).forEach(t=>IDF[t]=Math.log((N+1)/(df[t]+0.5))+1);
+  DOCS.forEach(d=>{
+    const m={}; d.q.forEach(t=>m[t]=(m[t]||0)+2); d.all.slice(d.q.length).forEach(t=>m[t]=(m[t]||0)+1); d.at.forEach(t=>m[t]=(m[t]||0)+AW);
+    d.vec=vec(m); d.set=new Set(d.all.concat(d.at));
+  });
+  DOCS.forEach(d=>d.set.forEach(t=>VOCAB.add(t)));
+  buildGrams();
+}
+function vec(m){const v={};let n=0;for(const t in m){const w=(1+Math.log(m[t]))*(IDF[t]||1.5);v[t]=w;n+=w*w;}n=Math.sqrt(n)||1;for(const t in v)v[t]/=n;return v;}
+function grams(toks){const m={};toks.forEach(t=>{if(t.length<3)return;const p="#"+t+"#";for(let i=0;i<=p.length-3;i++){const g=p.slice(i,i+3);m[g]=(m[g]||0)+1;}});return m;}
+let GIDF={};
+function gvec(m){const v={};let n=0;for(const t in m){const w=(1+Math.log(m[t]))*(GIDF[t]||2.5);v[t]=w;n+=w*w;}n=Math.sqrt(n)||1;for(const t in v)v[t]/=n;return v;}
+function buildGrams(){
+  const df={};DOCS.forEach(d=>{d.gm=grams(d.all);Object.keys(d.gm).forEach(g=>df[g]=(df[g]||0)+1);});
+  const N=DOCS.length;Object.keys(df).forEach(g=>GIDF[g]=Math.log((N+1)/(df[g]+0.5))+1);
+  DOCS.forEach(d=>{const m={};const qg=grams(d.q),sg=grams(d.all.slice(d.q.length));for(const g in qg)m[g]=(m[g]||0)+2*qg[g];for(const g in sg)m[g]=(m[g]||0)+sg[g];d.gv=gvec(m);});
+}
+function score(qtoks){
+  const qv=vec(tf(qtoks)), qs=new Set(qtoks), qg=gvec(grams(qtoks));
+  let qmass=0;qs.forEach(t=>qmass+=(IDF[t]||1.5));
+  return DOCS.map(d=>{
+    let cos=0;for(const t in qv) if(d.vec[t]) cos+=qv[t]*d.vec[t];
+    let hit=0;qs.forEach(t=>{if(d.set.has(t))hit+=(IDF[t]||1.5);});
+    const cover=qmass?hit/qmass:0;
+    let g=0;for(const k in qg) if(d.gv[k]) g+=qg[k]*d.gv[k];
+    const w=0.5*cos+0.5*cover;
+    return {d, s:0.6*w+0.4*g, cos, cover, g};
+  }).sort((a,b)=>b.s-a.s);
+}
+function exactDoc(text){
+  const nq=norm(text).replace(/\s+/g," ");
+  const hits=DOCS.filter(d=>norm(d.a.question)===nq||(d.a.synonyms||[]).some(x=>norm(x)===nq));
+  return hits.length===1?hits[0]:null;
+}
+function match(text){
+  const qt=tokens(text);
+  const ex=exactDoc(text);
+  if(ex){ const r=score(qt); const i=r.findIndex(x=>x.d===ex); const t=r.splice(i,1)[0]; r.unshift(t); return {ok:true,ranked:r,qt}; }
+  if(!qt.length) return {ok:false,ranked:score([]),qt};
+  const r=score(qt);
+  const GEN=new Set(['ازاي','ليه','شغل','رد','كام','امتي']);
+  const top=r[0], strong=qt.some(t=>top.d.set.has(t)&&!GEN.has(t));
+  const unk=qt.filter(t=>!VOCAB.has(t)).length/qt.length;
+  const nm=qt.filter(t=>top.d.set.has(t)&&!GEN.has(t)).length, unkN=qt.filter(t=>!VOCAB.has(t)).length;
+  if(unk>0.5 || (unkN>=1&&nm<2)) return {ok:false, ranked:r, qt};
+  const gap=top.s-(r[1]?r[1].s:0);
+  return {ok:top.s>=THR && strong && gap>=MARGIN, ranked:r, qt};
+}
+const $=id=>document.getElementById(id);
+const vid=$("vid");
+function showMsg(html){$("msg").innerHTML=html;}
+function esc(s){return String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));}
+function ask(text){
+  if(!text.trim()) return;
+  const r=match(text);
+  window.__last={text,tokens:r.qt,ok:r.ok,top:r.ranked.slice(0,3).map(x=>({id:x.d.a.id,s:+x.s.toFixed(3)}))};
+  if(r.ok){ play(r.ranked[0].d.a); return; }
+  $("player").style.display="none"; vid.pause();
+  const sug=r.ranked.slice(0,3).map(x=>`<button class="sec sug" data-id="${x.d.a.id}">${esc(x.d.a.question)}</button>`).join("");
+  const unsure=r.ranked[0].s>=0.2;
+  showMsg(`<div id="nomatch">${unsure?"مش متأكد إني فهمت سؤالك بالظبط، ومش عايز أديك إجابة غلط. تقصد واحد من الأسئلة دي؟":"عذرًا، سؤالك خارج الأسئلة اللي عندي دلوقتي، ومش هقدر أديك إجابة مضمونة.<br>جرّب واحد من الأسئلة القريبة دي:"}</div>${sug}`);
+  document.querySelectorAll(".sug").forEach(b=>b.onclick=()=>play(ANS.find(a=>a.id===b.dataset.id)));
+}
+function play(a){
+  if(!a) return;
+  window.__playing=a.id;
+  showMsg("");
+  $("answer").textContent=a.answer||"";
+  $("player").style.display="block";
+  if(a.video){ vid.src="../app/videos/"+encodeURIComponent(a.video); vid.play().catch(()=>{}); }
+  else { vid.removeAttribute("src"); vid.load(); }
+  $("player").scrollIntoView({behavior:"smooth",block:"start"});
+}
+$("replay").onclick=()=>{vid.currentTime=0;vid.play().catch(()=>{});};
+$("back").onclick=()=>{ vid.pause(); vid.removeAttribute("src"); vid.load(); $("player").style.display="none"; showMsg(""); $("q").value=""; $("q").focus(); };
+(function(){
+  const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+  if(!SR) return;
+  const mic=$("mic"); mic.style.display="block";
+  const rec=new SR(); rec.lang="ar-EG"; rec.interimResults=false; rec.maxAlternatives=1;
+  let on=false;
+  rec.onresult=e=>{ const t=e.results[0][0].transcript; $("q").value=t; ask(t); };
+  rec.onend=()=>{ on=false; mic.style.background="#333"; };
+  rec.onerror=()=>{ on=false; mic.style.background="#333"; };
+  mic.onclick=()=>{ if(on){ rec.stop(); return; } try{ rec.start(); on=true; mic.style.background="#a33"; }catch(e){} };
+})();
+fetch("../app/answers.json").then(r=>r.json()).then(d=>{build(d);$("f").onsubmit=e=>{e.preventDefault();ask($("q").value);};var __ln=document.getElementById("loadnote");if(__ln)__ln.style.display="none";}).catch(()=>showMsg("تعذّر تحميل الأسئلة. اتأكد من الاتصال وحاول تاني."));
 </script>
 </body>
 </html>
