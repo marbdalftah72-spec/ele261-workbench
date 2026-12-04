@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>د. أحمد مجدي — CogitoLearn</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    background: #000;
+    color: #fff;
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    text-align: center;
+  }
+  h1 { font-size: 1.3rem; font-weight: 700; margin-bottom: 10px; }
+  /* Waist-up framing: the video occupies the upper-center of a pure-black
+     stage so the pyramid reflection shows head + torso only. */
+  .stage {
+    width: min(92vw, 420px);
+    aspect-ratio: 3 / 4;
+    background: #000;
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    overflow: hidden;
+  }
+  #anamVideo {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: center top;
+    background: #000;
+  }
+  #status {
+    min-height: 1.4em;
+    color: #bbb;
+    font-size: 0.95rem;
+    margin: 14px 0 6px;
+  }
+  button#startBtn {
+    display: block;
+    width: min(88vw, 360px);
+    min-height: 64px;
+    padding: 18px;
+    margin: 10px 0;
+    border: none;
+    border-radius: 14px;
+    background: #c9a227;
+    color: #000;
+    font-size: 1.25rem;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  button#startBtn:disabled { opacity: 0.55; cursor: default; }
+  button#stopBtn {
+    display: block;
+    width: min(88vw, 360px);
+    min-height: 52px;
+    padding: 14px;
+    margin: 6px 0;
+    border-radius: 14px;
+    background: #1c1c1e;
+    color: #fff;
+    border: 1px solid #444;
+    font-size: 1.05rem;
+    cursor: pointer;
+  }
+  button#stopBtn:disabled { opacity: 0.45; cursor: default; }
+  a.fallback {
+    display: block;
+    margin-top: 12px;
+    color: #888;
+    font-size: 0.85rem;
+    text-decoration: underline;
+  }
+  small { color: #777; margin-top: 10px; font-size: 0.85rem; }
+</style>
+</head>
+<body>
+  <h1>د. أحمد مجدي — CogitoLearn</h1>
+
+  <div class="stage">
+    <video id="anamVideo" autoplay playsinline></video>
+  </div>
+
+  <div id="status">جاهز — اضغط «ابدأ الكلام» للتحدث مع الدكتور</div>
+
+  <button id="startBtn" onclick="startAvatar()">🎙️ ابدأ الكلام</button>
+  <button id="stopBtn" onclick="stopAvatar()" disabled>⏹️ إيقاف</button>
+
+  <small>البث الحي محتاج إنترنت، وبيستهلك من دقائق الخطة طول ما هو شغال — اقفل الصفحة أو دوس «إيقاف» أول ما تخلّص</small>
+  <a class="fallback" href="https://lab.anam.ai/share/qAFS-hutT-BTi-1-7dMvp" target="_blank" rel="noopener">لو البث ما اشتغلش: رابط الطوارئ</a>
+
+<script>
+  // Phone-test build: no local server — the page creates the Anam client
+  // directly with the demo API key (unsafe_createClientWithApiKey).
+  const API_KEY = "ZWM0YjdiZDUtYjQwMC00M2RmLWFmOTYtZWEyODQzMjlhN2Y3Okc5QUhNRzZ0dVBzZUw4QkZINFBwR0xNYXc1V3U4L29qaVFOajMyeWVlMGs9";
+  const PERSONA_ID = "98a2934a-218d-55b5-831a-83e0be67ddcf";
+
+  let client = null;
+
+  function setStatus(text) {
+    document.getElementById("status").textContent = text;
+  }
+
+  async function startAvatar() {
+    const startBtn = document.getElementById("startBtn");
+    const stopBtn = document.getElementById("stopBtn");
+    startBtn.disabled = true;
+    setStatus("جاري الاتصال بالدكتور...");
+
+    try {
+      // Load the Anam JS SDK and create the client directly with the
+      // API key + the doctor's persona (no server round-trip).
+      // Signature verified against the SDK source (v4.30.1):
+      // unsafe_createClientWithApiKey(apiKey, personaConfig, options?)
+      // — the 2nd argument IS the personaConfig object.
+      const { unsafe_createClientWithApiKey } = await import("https://esm.sh/@anam-ai/js-sdk");
+      client = unsafe_createClientWithApiKey(API_KEY, { personaId: PERSONA_ID });
+
+      // Stream the doctor into our own video element.
+      await client.streamToVideoElement("anamVideo");
+
+      setStatus("الدكتور معاك دلوقتي — اتكلم");
+      stopBtn.disabled = false;
+    } catch (e) {
+      client = null;
+      setStatus("حصلت مشكلة في الاتصال — جرّب تاني، أو استخدم رابط الطوارئ اللي تحت");
+      startBtn.disabled = false;
+      stopBtn.disabled = true;
+    }
+  }
+
+  async function stopAvatar() {
+    const startBtn = document.getElementById("startBtn");
+    const stopBtn = document.getElementById("stopBtn");
+    if (client) {
+      try { await client.stopStreaming(); } catch (e) { /* already stopped */ }
+      client = null;
+    }
+    setStatus("اتوقف البث — اضغط «ابدأ الكلام» لو عايز تكمل");
+    startBtn.disabled = false;
+    stopBtn.disabled = true;
+  }
+
+  // The plan meters minutes while streaming, so stop the stream as soon
+  // as the page is closed or hidden away.
+  function stopOnLeave() {
+    if (client) {
+      try { client.stopStreaming(); } catch (e) { /* ignore */ }
+      client = null;
+    }
+  }
+  window.addEventListener("pagehide", stopOnLeave);
+  window.addEventListener("beforeunload", stopOnLeave);
+</script>
+</body>
+</html>
