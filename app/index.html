@@ -32,6 +32,8 @@ body.holo #exitholo{display:block}
 <div id="ask">
   <h1>اسأل الدكتور أحمد مجدي</h1>
   <form id="f"><input type="text" id="q" placeholder="اكتب سؤالك هنا..." autocomplete="off"><button>اسأل</button></form>
+  <div id="loadnote" style="display:none;margin-top:14px;color:#fc6;line-height:1.8">لسه بيحمّل… استنى لما يخلّص تحميل وبعدين اسأل</div>
+  <script>document.getElementById("f").onsubmit=function(e){e.preventDefault();document.getElementById("loadnote").style.display="block";};</script>
   <div id="msg"></div>
 </div>
 <div id="player">
@@ -198,7 +200,7 @@ function exitHolo(){
   try{screen.orientation.unlock();}catch(e){}
 }
 document.addEventListener("fullscreenchange",()=>{ if(!document.fullscreenElement) document.body.classList.remove("holo"); });
-$("f").onsubmit=e=>{e.preventDefault();ask($("q").value);};
+$("f").onsubmit=e=>{e.preventDefault();ask($("q").value);};var __ln=document.getElementById("loadnote");if(__ln)__ln.style.display="none";
 $("replay").onclick=()=>{vid.currentTime=0;vid.play();};
 $("holo").onclick=enterHolo; $("exitholo").onclick=exitHolo; $("back").onclick=back;
 vid.addEventListener("ended",()=>{});
