@@ -21,7 +21,7 @@
   .badge b{color:var(--good)}
   main{display:grid;grid-template-columns:minmax(340px,560px) 1fr;gap:18px;padding:18px;max-width:1400px;margin:0 auto}
   @media(max-width:900px){main{grid-template-columns:1fr}}
-  @media(max-width:560px){header{gap:8px;padding:10px}header p{display:none}header h1{font-size:14px;line-height:1.35}.logo{width:34px;height:34px;border-radius:10px;font-size:18px;flex:none}.badge{font-size:11px;padding:5px 7px;white-space:nowrap}main{padding:10px;gap:10px}.caption{font-size:13px;line-height:1.55;max-height:24%}canvas#avatar{width:min(100%,30dvh);margin:0 auto}.controls{gap:6px;padding:8px}.controls button{padding:8px 10px;font-size:14px}.chat{min-height:auto;margin-bottom:76px}#log{max-height:none}.ask{position:fixed;left:10px;right:10px;bottom:10px;padding:8px;background:var(--panel);border:1px solid var(--line);border-radius:16px;z-index:6;box-shadow:0 12px 35px rgba(0,0,0,.45)}}@media(max-width:420px){header .badge:first-of-type{display:none}}
+  @media(max-width:560px){header{gap:8px;padding:10px}header p{display:none}header h1{font-size:14px;line-height:1.35}.logo{width:34px;height:34px;border-radius:10px;font-size:18px;flex:none}.badge{font-size:11px;padding:5px 7px;white-space:nowrap}main{padding:10px;gap:10px}.caption{font-size:13px;line-height:1.55;max-height:24%}canvas#avatar{width:min(100%,30dvh);margin:0 auto}.controls{gap:6px;padding:8px}.controls button{padding:8px 10px;font-size:14px}.chat{min-height:auto;margin-bottom:76px}#log{max-height:none}.ask{position:fixed;left:10px;right:10px;bottom:10px;padding:8px;background:var(--panel);border:1px solid var(--line);border-radius:16px;z-index:6;box-shadow:0 12px 35px rgba(0,0,0,.45)}}@media(max-width:420px){header .statusBadge{display:none}footer{padding-bottom:96px}}
   .card{background:linear-gradient(180deg,var(--panel2),var(--panel));border:1px solid var(--line);border-radius:var(--radius);overflow:hidden;box-shadow:0 18px 50px rgba(0,0,0,.35)}
   .stageWrap{position:relative;background:#0a1428}
   canvas#avatar{display:block;width:100%;height:auto;aspect-ratio:4/5}
@@ -49,7 +49,7 @@
   .ask input{flex:1;min-width:0;font-family:inherit;font-size:16px;padding:12px 14px;border-radius:12px;border:1px solid var(--line);background:#0c1628;color:var(--text)}
   .ask input:focus{outline:2px solid var(--accent2)}
   .opts{display:flex;gap:14px;align-items:center;padding:0 16px 14px;color:var(--muted);font-size:14px;flex-wrap:wrap}
-  .opts label{display:flex;gap:6px;align-items:center}
+  .opts label{display:flex;gap:6px;align-items:center;min-height:44px}
   footer{padding:0 20px 18px;color:var(--muted);font-size:13px;text-align:center}
   /* Hologram / pyramid mode */
   body.hologram{background:#000}
@@ -58,7 +58,7 @@
   body.hologram .card{border:none;border-radius:0;box-shadow:none;background:#000}
   body.hologram canvas#avatar{width:min(100vw,80dvh);height:auto;margin:0 auto;aspect-ratio:4/5}
   body.mirror canvas#avatar{transform:scaleY(-1)}
-  #holoExit{display:none;position:fixed;bottom:14px;inset-inline-start:14px;z-index:9;opacity:.35}
+  #holoExit{display:none;position:fixed;bottom:14px;inset-inline-start:14px;z-index:9;opacity:.85}#holoExit:focus-visible{opacity:1}
   body.hologram #holoExit{display:block}
   :focus-visible{outline:3px solid var(--accent2);outline-offset:2px}
   @media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
@@ -73,7 +73,7 @@
     <p>أفاتار قائم على صورة الدكتور الحقيقية ومتحرك بالكود، يشرح ويجيب عن أسئلة المشروع والمحاضرات</p>
   </div>
   <div class="spacer"></div>
-  <div class="badge">الحالة: <b id="readyBadge">جاهز</b></div>
+  <div class="badge statusBadge">الحالة: <b id="readyBadge">جاهز</b></div>
 <a class="badge" href="index.html" style="text-decoration:none">← مشروع CogitoLearn</a></header>
 
 <main>
@@ -81,22 +81,22 @@
     <div class="stageWrap">
       <canvas id="avatar" width="720" height="900" role="img" aria-label="أفاتار الدكتور من صورته الحقيقية"></canvas>
       <div class="status" id="status" data-state="idle" role="status" aria-live="polite"><span class="dot"></span><span id="statusText">جاهز لأسئلتك</span></div>
-      <div class="caption" id="caption" aria-live="polite">أهلًا بك في CogitoLearn. اسألني عن المشروع أو أي محاضرة.</div>
+      <div class="caption" id="caption" aria-hidden="true">أهلًا بك في CogitoLearn. اسألني عن المشروع أو أي محاضرة.</div>
     </div>
     <div class="controls">
       <button id="btnGreet" class="primary">▶ ابدأ الترحيب</button>
-      <button id="btnMic">🎤 اسأل بصوتك</button>
+      <button id="btnMic" aria-pressed="false">🎤 اسأل بصوتك</button>
       <button id="btnStop">⏹ إيقاف الصوت</button>
-      <button id="btnHolo">🔺 وضع الهولوجرام</button>
-      <button id="btnMirror">🪞 قلب للهرم</button>
-      <button id="btnFull">⛶ ملء الشاشة</button>
+      <button id="btnHolo" aria-pressed="false">🔺 وضع الهولوجرام</button>
+      <button id="btnMirror" aria-pressed="false">🪞 قلب للهرم</button>
+      <button id="btnFull" aria-pressed="false">⛶ ملء الشاشة</button>
       <button id="btnWave">👋 لوّح</button>
     </div>
   </section>
 
   <section class="card chat" aria-label="المحادثة">
     <h2>اسأل الأستاذ</h2>
-    <div id="log" aria-live="polite"></div>
+    <div id="log" role="log" aria-live="polite" aria-label="سجل المحادثة" tabindex="0"></div>
     <div class="chips" id="chips"></div>
     <form class="ask" id="askForm">
       <input id="question" type="text" placeholder="اكتب سؤالك هنا… مثال: ما هو مشروع CogitoLearn؟" autocomplete="off" aria-label="سؤالك">
@@ -318,8 +318,8 @@ function drawProfessor(now){
   const STRIPS=72;
   const dyAt=v=>{
     let dy=Math.sin(now*1.35)*2.6*smooth(.62,.95,v);
-    dy+=A.mouthOpen*30*gauss(.51,v,LM.mouth.x,.545,.20,.13);
-    dy+=A.mouthOpen*16*gauss(.51,v,LM.chin.x,LM.chin.y,.17,.09);
+    dy+=Math.pow(A.mouthOpen,1.2)*22*gauss(.51,v,LM.mouth.x,.545,.20,.10);
+    dy+=Math.pow(A.mouthOpen,1.2)*12*gauss(.51,v,LM.chin.x,LM.chin.y,.17,.07);
     dy-=A.mouthOpen*5*gauss(.51,v,LM.mouth.x,.485,.13,.035);
     const headW=smooth(.78,.30,v);
     dy+=((A.speaking?Math.sin(now*7.5)*1.3:0) + A.nod*Math.sin(now*5.2)*3.4)*headW*MOTION;
@@ -330,8 +330,8 @@ function drawProfessor(now){
     return (Math.sin(now*.55)*2.4 + A.lookX*5)*headW*MOTION;
   };
   const scaleAt=v=>{
-    const g=gauss(.51,v,LM.mouth.x,LM.mouth.y,.2,.055);
-    return 1+g*((A.mouthWide-.5)*.09 - A.mouthRound*.06 + A.smile*.025);
+    const g=gauss(.51,v,LM.mouth.x,LM.mouth.y,.2,.04);
+    return 1+g*((A.mouthWide-.5)*.04 - A.mouthRound*.03 + A.smile*.012);
   };
   for(let j=0;j<STRIPS;j++){
     const v0=j/STRIPS, v1=(j+1)/STRIPS, vm=(v0+v1)/2;
@@ -386,10 +386,10 @@ function frame(ts){
   }
   A.lookX=lerp(A.lookX,A.lookTX,dt*7); A.lookY=lerp(A.lookY,A.lookTY,dt*7);
   // mouth smoothing toward viseme targets
-  const k=1-Math.pow(.0001,dt); // fast, smooth
-  A.mouthOpen=lerp(A.mouthOpen,A.mOpenT,k*.85);
-  A.mouthWide=lerp(A.mouthWide,A.mWideT,k*.7);
-  A.mouthRound=lerp(A.mouthRound,A.mRoundT,k*.7);
+  const openRate=A.mOpenT<A.mouthOpen?30:15; // close fast for ب/م, open smoothly
+  A.mouthOpen=lerp(A.mouthOpen,A.mOpenT,1-Math.exp(-openRate*dt));
+  A.mouthWide=lerp(A.mouthWide,A.mWideT,1-Math.exp(-16*dt));
+  A.mouthRound=lerp(A.mouthRound,A.mRoundT,1-Math.exp(-16*dt));
   if(!A.speaking){A.mOpenT=0;}
   A.smile=lerp(A.smile,A.smileT,dt*4);
   A.brow=lerp(A.brow,A.browT,dt*4);
@@ -518,6 +518,7 @@ const VISEME={
  "ك":[.45,.55,0],"ق":[.5,.5,.2],"خ":[.5,.5,.2],"غ":[.5,.5,.2],"ض":[.35,.6,0],"ظ":[.3,.65,0]," ": [.08,.45,0]
 };
 function visemeFor(ch){
+  if(".,،؛:!?؟…".includes(ch)) return [.07,.45,0];
   const v=VISEME[ch];
   if(v) return v;
   if(/[0-9]/.test(ch)) return [.55,.6,0];
@@ -525,6 +526,7 @@ function visemeFor(ch){
   return [.35,.55,0];
 }
 function setMouth(ch){
+  if(/[\u064b-\u0652\u0640]/.test(ch)) return; // diacritics/tatweel keep previous shape
   const[o,w,r]=visemeFor(ch);
   A.mOpenT=o; A.mWideT=w; A.mRoundT=r;
 }
@@ -632,13 +634,19 @@ $("#btnWave").onclick=()=>{A.waveT=1;A.smileT=.85;setTimeout(()=>{A.waveT=0;A.sm
 $("#btnStop").onclick=stopSpeaking;
 $("#btnHolo").onclick=()=>{
   document.body.classList.add("hologram");
+  $("#btnHolo").setAttribute("aria-pressed","true"); $("#holoExit").focus();
   speak("وضع الهولوجرام جاهز. ضع الهرم الشفاف فوق الشاشة في المنتصف.");
 };
+function exitHologram(){
+  document.body.classList.remove("hologram"); setMirror(false);
+  $("#btnHolo").setAttribute("aria-pressed","false"); $("#btnHolo").focus();
+}
 function setMirror(on){
   document.body.classList.toggle("mirror",on);
   $("#btnMirror").classList.toggle("on",on);
+  $("#btnMirror").setAttribute("aria-pressed",String(on));
 }
-$("#holoExit").onclick=()=>{document.body.classList.remove("hologram");setMirror(false);};
+$("#holoExit").onclick=exitHologram;
 $("#btnMirror").onclick=()=>setMirror(!document.body.classList.contains("mirror"));
 $("#btnFull").onclick=()=>{
   try{
@@ -646,8 +654,11 @@ $("#btnFull").onclick=()=>{
     else{const r=document.documentElement.requestFullscreen&&document.documentElement.requestFullscreen();if(r&&r.catch)r.catch(()=>{});}
   }catch(_){}
 };
+document.addEventListener("fullscreenchange",()=>{
+  $("#btnFull").setAttribute("aria-pressed",String(!!document.fullscreenElement));
+});
 document.addEventListener("keydown",e=>{
-  if(e.key==="Escape"){document.body.classList.remove("hologram");setMirror(false);}
+  if(e.key==="Escape"&&document.body.classList.contains("hologram"))exitHologram();
 });
 
 /* ---------- Speech recognition (Arabic) ---------- */
