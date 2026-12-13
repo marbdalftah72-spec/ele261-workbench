@@ -456,7 +456,7 @@ const FALLBACKS=[
 ];
 let fallbackIdx=0;
 function tryMath(q){
-  let qd=q.replace(/[\u0660-\u0669]/g,d=>String(d.charCodeAt(0)-0x660)).replace(/×/g,"*").replace(/\bفي\b/g,"*");
+  let qd=q.replace(/[\u0660-\u0669]/g,d=>String(d.charCodeAt(0)-0x660)).replace(/×/g,"*").replace(/\sفي\s/g," * ");
   const explicit=/احسب|ناتج|كم يساوي|calculate/.test(qd)||/^[\s\d.+\-*/x()]+$/.test(qd);
   if(!explicit) return null;
   const expr=(qd.match(/[\d.+\-*/x()\s]+/g)||[]).sort((a,b)=>b.length-a.length)[0];
