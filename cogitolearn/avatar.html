@@ -60,6 +60,8 @@
   body.mirror canvas#avatar{transform:scaleY(-1)}
   #holoExit{display:none;position:fixed;bottom:14px;inset-inline-start:14px;z-index:9;opacity:.35}
   body.hologram #holoExit{display:block}
+  :focus-visible{outline:3px solid var(--accent2);outline-offset:2px}
+  @media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
   #selftest{display:none}
 </style>
 </head>
@@ -77,9 +79,9 @@
 <main>
   <section class="card" aria-label="الأفاتار">
     <div class="stageWrap">
-      <canvas id="avatar" width="720" height="900" aria-label="أفاتار الدكتور من صورته الحقيقية"></canvas>
-      <div class="status" id="status" data-state="idle"><span class="dot"></span><span id="statusText">جاهز لأسئلتك</span></div>
-      <div class="caption" id="caption">أهلًا بك في CogitoLearn. اسألني عن المشروع أو أي محاضرة.</div>
+      <canvas id="avatar" width="720" height="900" role="img" aria-label="أفاتار الدكتور من صورته الحقيقية"></canvas>
+      <div class="status" id="status" data-state="idle" role="status" aria-live="polite"><span class="dot"></span><span id="statusText">جاهز لأسئلتك</span></div>
+      <div class="caption" id="caption" aria-live="polite">أهلًا بك في CogitoLearn. اسألني عن المشروع أو أي محاضرة.</div>
     </div>
     <div class="controls">
       <button id="btnGreet" class="primary">▶ ابدأ الترحيب</button>
@@ -120,7 +122,9 @@
    Brain: local Arabic Q&A with normalization + weighted match.
    ============================================================ */
 const $=s=>document.querySelector(s);
-const canvas=$("#avatar"), ctx=canvas.getContext("2d");
+const canvas=$("#avatar"), ctx=canvas.getContext("2d",{alpha:false});
+const REDUCED_MOTION=matchMedia("(prefers-reduced-motion: reduce)").matches;
+const MOTION=REDUCED_MOTION?.25:1;
 const W=720,H=900;
 function fitCanvas(){
   const dpr=Math.min(window.devicePixelRatio||1,1.25);
@@ -208,8 +212,8 @@ function displace(u,v,now){
   dx += A.lookX*3.2*gaze; dy += A.lookY*2.2*gaze;
   /* subtle head sway grows toward top of head, anchored at neck */
   const headW = smooth(.78,.30,v);
-  dx += (Math.sin(now*.55)*2.4 + A.lookX*5)*headW;
-  dy += (A.speaking?Math.sin(now*7.5)*1.3:0)*headW + A.nod*Math.sin(now*5.2)*3.4*headW;
+  dx += (Math.sin(now*.55)*2.4 + A.lookX*5)*headW*MOTION;
+  dy += ((A.speaking?Math.sin(now*7.5)*1.3:0) + A.nod*Math.sin(now*5.2)*3.4)*headW*MOTION;
   return [dx,dy];
 }
 function stagePoint(u,v,now){
@@ -238,21 +242,22 @@ function warpTri(src, dst){
   ctx.drawImage(photo,0,0);
   ctx.restore();
 }
+let backdropCache=null;
 function drawBackground(holo){
   if(holo){ctx.fillStyle="#000";ctx.fillRect(0,0,W,H);return;}
-  ctx.fillStyle=grad(0,0,0,H,[[0,"#1a2c4f"],[.55,"#0e1c38"],[1,"#0a1428"]]);
-  ctx.fillRect(0,0,W,H);
-  if(photoReady){
-    /* blurred portrait backdrop fills the stage edges */
-    ctx.save();
-    ctx.globalAlpha=.5;
-    try{ ctx.filter="blur(26px) brightness(.75)"; }catch(_){}
-    ctx.drawImage(photo,-140,-120,W+280,H+240);
-    ctx.restore();
+  if(photoReady&&!backdropCache){
+    backdropCache=document.createElement("canvas");backdropCache.width=W;backdropCache.height=H;
+    const b=backdropCache.getContext("2d",{alpha:false});
+    const bg=b.createLinearGradient(0,0,0,H);bg.addColorStop(0,"#1a2c4f");bg.addColorStop(.55,"#0e1c38");bg.addColorStop(1,"#0a1428");
+    b.fillStyle=bg;b.fillRect(0,0,W,H);
+    b.save();b.globalAlpha=.5;try{b.filter="blur(26px) brightness(.75)";}catch(_){}
+    b.drawImage(photo,-140,-120,W+280,H+240);b.restore();
+    const rg=b.createRadialGradient(360,330,40,360,330,460);
+    rg.addColorStop(0,"rgba(96,165,250,.20)");rg.addColorStop(1,"rgba(0,0,0,0)");
+    b.fillStyle=rg;b.fillRect(0,0,W,H);
   }
-  const rg=ctx.createRadialGradient(360,330,40,360,330,460);
-  rg.addColorStop(0,"rgba(96,165,250,.20)");rg.addColorStop(1,"rgba(0,0,0,0)");
-  ctx.fillStyle=rg;ctx.fillRect(0,0,W,H);
+  if(backdropCache){ctx.drawImage(backdropCache,0,0);return;}
+  ctx.fillStyle=grad(0,0,0,H,[[0,"#1a2c4f"],[.55,"#0e1c38"],[1,"#0a1428"]]);ctx.fillRect(0,0,W,H);
 }
 function drawMouthCavity(now){
   const open=A.mouthOpen;
@@ -317,12 +322,12 @@ function drawProfessor(now){
     dy+=A.mouthOpen*16*gauss(.51,v,LM.chin.x,LM.chin.y,.17,.09);
     dy-=A.mouthOpen*5*gauss(.51,v,LM.mouth.x,.485,.13,.035);
     const headW=smooth(.78,.30,v);
-    dy+=(A.speaking?Math.sin(now*7.5)*1.3:0)*headW + A.nod*Math.sin(now*5.2)*3.4*headW;
+    dy+=((A.speaking?Math.sin(now*7.5)*1.3:0) + A.nod*Math.sin(now*5.2)*3.4)*headW*MOTION;
     return dy;
   };
   const dxAt=v=>{
     const headW=smooth(.78,.30,v);
-    return (Math.sin(now*.55)*2.4 + A.lookX*5)*headW;
+    return (Math.sin(now*.55)*2.4 + A.lookX*5)*headW*MOTION;
   };
   const scaleAt=v=>{
     const g=gauss(.51,v,LM.mouth.x,LM.mouth.y,.2,.055);
