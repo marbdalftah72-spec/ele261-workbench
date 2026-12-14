@@ -1751,8 +1751,8 @@ body.hq-presenting #hq-exit { display: block; }
       onViseme: typeof onViseme === 'function' ? onViseme : null,
       onEnd: typeof opts.onEnd === 'function' ? opts.onEnd : null,
       onState: typeof opts.onState === 'function' ? opts.onState : null,
-      rate: (typeof opts.rate === 'number' && opts.rate > 0) ? opts.rate : 0.92,
-      pitch: (typeof opts.pitch === 'number') ? opts.pitch : 0.82, /* tuned toward doctor sample pitch */
+      rate: (typeof opts.rate === 'number' && opts.rate > 0) ? opts.rate : 1.0,
+      pitch: (typeof opts.pitch === 'number') ? opts.pitch : 0.95, /* tuned toward doctor sample pitch */
       timeScale: (typeof opts.timeScale === 'number' && opts.timeScale > 0)
         ? opts.timeScale : 1,
       voiceWaitMs: (typeof opts.voiceWaitMs === 'number' && opts.voiceWaitMs >= 0)
