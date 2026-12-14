@@ -4329,12 +4329,13 @@ function speakAnswer(text,lang){
     if(wait>0){ speakTimer=setTimeout(finish,wait); return; }
     finished=true; done(); };
   if(window.VoiceEngine){
-    if(listen&&listen.pauseForSpeech) listen.pauseForSpeech();
+    if(listen&&listen.pauseForSpeech) listen.pauseForSpeech(text);
+    var myGen=(window.__speakGen=(window.__speakGen||0)+1);
     VoiceEngine.speak(text,lang,{voicesTimeoutMs:600}).then(function(){
-      if(listen&&listen.resumeAfterSpeech) listen.resumeAfterSpeech();
+      if(window.__speakGen===myGen&&listen&&listen.resumeAfterSpeech) listen.resumeAfterSpeech();
       finish();
     },function(){
-      if(listen&&listen.resumeAfterSpeech) listen.resumeAfterSpeech();
+      if(window.__speakGen===myGen&&listen&&listen.resumeAfterSpeech) listen.resumeAfterSpeech();
       finish();
     });
   }
@@ -4366,7 +4367,7 @@ function ask(text){
   speakAnswer(ans,lang);
   return res;
 }
-if(window.CogListen){
+if(window.ListenerEngine||window.CogListen){
   listen=(window.ListenerEngine?ListenerEngine:CogListen).create({
     onFinal:function(t){ qEl.value=t; ask(t); },
     onQuestion:function(t){ qEl.value=t; ask(t); },
@@ -4457,7 +4458,7 @@ lecFile.addEventListener('change',function(){
 
 /* v11: on-load diagnosis — say it up front, do not wait for a tap to fail */
 (function(){
-  var d=(window.CogListen&&CogListen.diagnose)?CogListen.diagnose(window):null;
+  var d=(window.ListenerEngine&&ListenerEngine.diagnose)?ListenerEngine.diagnose(window):((window.CogListen&&CogListen.diagnose)?CogListen.diagnose(window):null);
   if(d&&d.problem){
     showBanner(d.text);
     uiFatalError={code:d.problem,text:d.text};
