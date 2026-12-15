@@ -43,6 +43,7 @@ poster="data:image/jpeg;base64,/9j//gAQTGF2YzYyLjI4LjEwMgD/2wBDAAgICAkICQsLCwsLC
 <button id="gh">GitHub</button><select id="lang"><option value="auto">عربي + EN</option><option value="ar-EG">عربي</option><option value="en-US">EN</option></select>
 </div>
 <input id="file" type="file" multiple accept="*/*" hidden>
+<div class="row"><button id="projBtn">الموقع</button><button id="stBtn">التطبيق</button></div>
 <div id="chip"></div>
 <textarea id="paste" placeholder="الصق المحاضرة هنا"></textarea>
 <div class="row"><input id="q" placeholder="اسأل أي سؤال"><button class="primary" id="ask" style="flex:0">اسأل</button></div>
@@ -66,8 +67,9 @@ function norm(s){return (s||'').toLowerCase().replace(/[ً-ٰٟ]/g,'').replace(/
 function toks(s){let t=norm(s).split(/\s+/).filter(w=>w.length>2);let out=[...t];
 for(const w of t)for(const k in syn)if(w.includes(k)||k.includes(w))out.push(...syn[k].map(norm));return out}
 function makeChunks(text,name){sourceName=name;
-chunks=text.split(/\n\s*\n|(?<=[.!؟])\s+/).map(x=>x.trim()).filter(x=>x.length>20);
-if(!chunks.length&&text.trim())chunks=[text.trim()]}
+let parts=text.split(/\n\s*\n|(?<=[.!؟])\s+/).map(x=>x.trim()).filter(x=>x.length>20);
+if(!parts.length&&text.trim())parts=[text.trim()];
+for(const p of parts)chunks.push([p,name]);return parts.length}
 function best(q,list){let qt=new Set(toks(q)),b=null,bs=0;
 for(const c of list){let ct=toks(Array.isArray(c)?c[0]:c),hit=ct.filter(w=>qt.has(w)).length,
 sc=hit/Math.max(1,Math.sqrt(ct.length));if(sc>bs){bs=sc;b=c}}return bs>.25?b:null}
@@ -94,7 +96,7 @@ if(/عامل ايه|ازيك|كيف حالك|how are you/.test(qn0))return'أن�
 let calc=q.replace(/[×x]/gi,'*').replace(/÷/g,'/').match(/-?\d+(?:\.\d+)?(?:\s*[+\-*/()]\s*-?\d+(?:\.\d+)?)+/);
 if(calc&&/احسب|calculate|كم|what/i.test(q)){try{let v=Function('return('+calc[0]+')')();
 if(isFinite(v))return(/[a-z]/i.test(q)?'The result is ':'النتيجة: ')+v}catch(e){}}
-let b=best(q,chunks);if(b)return b+'\nالمصدر: '+(sourceName||'الملف');
+let b=best(q,chunks);if(b)return (Array.isArray(b)?b[0]:b)+'\nالمصدر: '+((Array.isArray(b)&&b[1])||sourceName||'الملف');
 
 let qn=norm(q);
 if(/github|جيت ?هب|كود المشروع|رابط/.test(qn))return 'كود المشروع: https://github.com/marbdalftah72-spec/CogitoLearn\nالمصدر: المشروع';
@@ -183,33 +185,172 @@ async function ttsSpeak(text,lang,done){
 function ask(q){let a=answer(q);$('ans').textContent=a;speak(a)}
 $('ask').onclick=()=>ask($('q').value);
 $('q').onkeydown=e=>{if(e.key==='Enter')ask($('q').value)};
-/* upload: clear button, any file, re-upload same file works, no auto-speak */
+/*ANYFILE START*/
+/* Avatar = project frontend: accepts ANY file type, converts/extracts its
+   text in the browser, accumulates it, and answers from it with source. */
 $('uploadBtn').onclick=()=>$('file').click();
-async function unzipText(buf){let dv=new DataView(buf),out=[];
-for(let i=0;i<buf.byteLength-30;i++){if(dv.getUint32(i,true)!==0x04034b50)continue;
-let method=dv.getUint16(i+8,true),csize=dv.getUint32(i+18,true),
-nlen=dv.getUint16(i+26,true),elen=dv.getUint16(i+28,true),
-name=new TextDecoder().decode(new Uint8Array(buf,i+30,nlen));
-let start=i+30+nlen+elen,data=new Uint8Array(buf,start,csize);
-if(/\.(xml|rels)$/i.test(name)){try{let raw=method===8?
-await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer():data;
-out.push(new TextDecoder().decode(raw).replace(/<[^>]+>/g,' '))}catch(e){}}
-i=start+csize-1}return out.join('\n')}
-async function pdfText(buf){let raw=new TextDecoder('latin1').decode(buf),out=[];
-for(let m of raw.matchAll(/\(([^()]*)\)\s*Tj/g))out.push(m[1]);return out.join(' ')}
-$('file').onchange=async e=>{const files=[...e.target.files];e.target.value='';
-for(const f of files){$('chip').style.display='block';$('chip').textContent='جارٍ رفع '+f.name+'…';
-let text='';try{let buf=await f.arrayBuffer();
-if(/\.(docx|pptx|xlsx)$/i.test(f.name))text=await unzipText(buf);
-else if(/\.pdf$/i.test(f.name))text=await pdfText(buf);
-else if(/\.(txt|md|csv|tsv|json|html|xml|log)$/i.test(f.name)||f.type.startsWith('text/'))
-text=new TextDecoder().decode(buf);
-else text=''}catch(err){text=''}
-if(text.trim()){makeChunks(text,f.name);
-$('chip').textContent='✓ '+f.name+' — اسأل عنه الآن';$('status').textContent='جاهز'}
-else{$('chip').textContent='✓ '+f.name+' — لا نص قابل للاستخراج، الصق النص';
-$('paste').style.display='block'}}};
+$('projBtn').onclick=()=>window.open('https://marbdalftah72-spec.github.io/ele261-workbench/cogitolearn/','_blank');
+$('stBtn').onclick=()=>window.open('https://cogitolearn-s2frlizyzivszktiueawcu.streamlit.app/','_blank');
+const EXT=n=>(n.split('.').pop()||'').toLowerCase();
+function decodeText(buf){const u=new Uint8Array(buf);
+ if(u[0]===0xEF&&u[1]===0xBB&&u[2]===0xBF)return new TextDecoder('utf-8').decode(u.slice(3));
+ if(u[0]===0xFF&&u[1]===0xFE)return new TextDecoder('utf-16le').decode(u);
+ if(u[0]===0xFE&&u[1]===0xFF)return new TextDecoder('utf-16be').decode(u);
+ try{return new TextDecoder('utf-8',{fatal:true}).decode(u)}
+ catch(e){try{return new TextDecoder('windows-1256').decode(u)}
+ catch(_){return new TextDecoder('latin1').decode(u)}}}
+function printableRatio(t){if(!t)return 0;let ok=0;const n=Math.min(t.length,20000);
+ for(let i=0;i<n;i++){const c=t.charCodeAt(i);
+  if(c===9||c===10||c===13||(c>=32&&c!==127&&c!==0xFFFD))ok++}return ok/n}
+function entities(t){const ta=document.createElement('textarea');ta.innerHTML=t;return ta.value}
+function xmlText(t){return entities(t.replace(/<\/(p|div|tr|li|h[1-6]|row|si|t|a:p|text:p|table:table-row)>/gi,'\n')
+ .replace(/<[^>]+>/g,' ')).replace(/[ \t]+/g,' ').replace(/\n\s*\n+/g,'\n').trim()}
+function rtfText(t){return t.replace(/\\'([0-9a-f]{2})/gi,(m,h)=>String.fromCharCode(parseInt(h,16)))
+ .replace(/\\u(-?\d+)\??/g,(m,n)=>String.fromCharCode(+n<0?+n+65536:+n))
+ .replace(/\{\\\*[^}]*\}/g,' ').replace(/\\(par|line|tab)\b/g,'\n')
+ .replace(/\\[a-z]+-?\d* ?/gi,' ').replace(/[{}]/g,' ').replace(/\s+/g,' ').trim()}
+async function inflate(data,fmt){try{return new Uint8Array(await new Response(
+ new Blob([data]).stream().pipeThrough(new DecompressionStream(fmt))).arrayBuffer())}
+ catch(e){return null}}
+async function zipEntries(buf){const dv=new DataView(buf),u=new Uint8Array(buf);let eocd=-1;
+ for(let i=buf.byteLength-22;i>=Math.max(0,buf.byteLength-66000);i--)
+  if(dv.getUint32(i,true)===0x06054b50){eocd=i;break}
+ const out=[];
+ if(eocd<0){ /* fallback: scan local headers */
+  for(let i=0;i<buf.byteLength-30;i++){if(dv.getUint32(i,true)!==0x04034b50)continue;
+   const method=dv.getUint16(i+8,true),csize=dv.getUint32(i+18,true),
+   nlen=dv.getUint16(i+26,true),elen=dv.getUint16(i+28,true),
+   name=decodeText(buf.slice(i+30,i+30+nlen)),start=i+30+nlen+elen;
+   let data=u.slice(start,start+csize);
+   if(method===8)data=await inflate(data,'deflate-raw')||new Uint8Array();
+   out.push({name,data});i=start+csize-1}return out}
+ const count=dv.getUint16(eocd+10,true);let p=dv.getUint32(eocd+16,true);
+ for(let k=0;k<count&&p+46<=buf.byteLength;k++){
+  if(dv.getUint32(p,true)!==0x02014b50)break;
+  const method=dv.getUint16(p+10,true),csize=dv.getUint32(p+20,true),
+  nlen=dv.getUint16(p+28,true),elen=dv.getUint16(p+30,true),clen=dv.getUint16(p+32,true),
+  lho=dv.getUint32(p+42,true),name=decodeText(buf.slice(p+46,p+46+nlen));
+  const lnlen=dv.getUint16(lho+26,true),lelen=dv.getUint16(lho+28,true),
+  start=lho+30+lnlen+lelen;let data=u.slice(start,start+csize);
+  if(method===8)data=await inflate(data,'deflate-raw')||new Uint8Array();
+  else if(method!==0)data=new Uint8Array();
+  out.push({name,data});p+=46+nlen+elen+clen}
+ return out}
+function pdfString(s){return s.replace(/\\([nrtbf()\\])/g,(m,c)=>({n:'\n',r:' ',t:' ',b:'',f:'','(':'(',')':')','\\':'\\'}[c]))
+ .replace(/\\([0-7]{1,3})/g,(m,o)=>String.fromCharCode(parseInt(o,8)))}
+function pdfHex(hx){const b=[];for(let i=0;i+1<hx.length;i+=2)b.push(parseInt(hx.substr(i,2),16));
+ if(b[0]===0xFE&&b[1]===0xFF)return new TextDecoder('utf-16be').decode(new Uint8Array(b.slice(2)));
+ if(b.length>3&&b.filter((x,i)=>i%2===0&&x===0).length>b.length/4)
+  return new TextDecoder('utf-16be').decode(new Uint8Array(b));
+ return decodeText(new Uint8Array(b).buffer)}
+function pdfContentText(t){const out=[];
+ for(const m of t.matchAll(/\(((?:\\.|[^()\\])*)\)\s*(?:Tj|'|")/g))out.push(pdfString(m[1]));
+ for(const m of t.matchAll(/\[((?:\([^)]*\)|<[0-9a-fA-F\s]+>|-?\d+(?:\.\d+)?|\s)+)\]\s*TJ/g)){
+  let s='';for(const p of m[1].matchAll(/\(((?:\\.|[^()\\])*)\)|<([0-9a-fA-F\s]+)>/g))
+   s+=p[2]!==undefined?pdfHex(p[2].replace(/\s/g,'')):pdfString(p[1]);
+  if(s.trim())out.push(s)}
+ for(const m of t.matchAll(/<([0-9a-fA-F]{4,})>\s*Tj/g))out.push(pdfHex(m[1]));
+ return out.join(' ')}
+async function pdfText(buf){const raw=new TextDecoder('latin1').decode(buf),out=[];
+ const re=/stream\r?\n/g;let m;
+ while((m=re.exec(raw))){const s=m.index+m[0].length,e=raw.indexOf('endstream',s);
+  if(e<0)break;let data=new Uint8Array(buf.slice(s,e));
+  while(data.length&&(data[data.length-1]===10||data[data.length-1]===13))data=data.slice(0,-1);
+  let dec=await inflate(data,'deflate')||await inflate(data,'deflate-raw');
+  const t=dec?new TextDecoder('latin1').decode(dec):new TextDecoder('latin1').decode(data);
+  const x=pdfContentText(t);if(x.trim())out.push(x);re.lastIndex=e+9}
+ if(!out.length){const x=pdfContentText(raw);if(x.trim())out.push(x)}
+ return out.join('\n')}
+function binaryStrings(buf){const u=new Uint8Array(buf),out=[];
+ let cur='';for(let i=0;i+1<u.length;i+=2){const c=u[i]|(u[i+1]<<8);
+  if(c>=32&&c<0xD800&&!(c>=0xE000&&c<=0xF8FF))cur+=String.fromCharCode(c);
+  else{if(cur.trim().length>=4)out.push(cur.trim());cur=''}}
+ if(cur.trim().length>=4)out.push(cur.trim());
+ cur='';for(let i=0;i<u.length;i++){const c=u[i];
+  if(c>=32&&c<127||c>=0xC0)cur+=String.fromCharCode(c);
+  else{if(cur.trim().length>=5&&/[a-zA-Z\u0600-\u06FF]{3,}/.test(cur))out.push(cur.trim());cur=''}}
+ if(cur.trim().length>=5)out.push(cur.trim());
+ return [...new Set(out)].join('\n')}
+const TEXT_EXT=new Set('txt md markdown csv tsv json jsonl html htm xml log srt vtt py js ts java c cpp h cs php rb go rs sql sh bat ps1 ini cfg yaml yml toml tex bib ipynb'.split(' '));
+async function extractBuffer(name,buf,depth=0){
+ const ext=EXT(name);
+ if(['docx','pptx','xlsx','odt','ods','odp','epub'].includes(ext)){
+  const es=await zipEntries(buf);let parts=[];
+  const want=e=>{const n=e.name.toLowerCase();
+   if(ext==='docx')return /^word\/(document|header\d*|footer\d*|footnotes|endnotes)\.xml$/.test(n);
+   if(ext==='pptx')return /^ppt\/(slides\/slide\d+|notesSlides\/notesSlide\d+)\.xml$/.test(n);
+   if(ext==='xlsx')return n==='xl/sharedstrings.xml'||/^xl\/worksheets\/sheet\d+\.xml$/.test(n);
+   if(['odt','ods','odp'].includes(ext))return n==='content.xml';
+   return /\.(xhtml|html|htm)$/.test(n)};
+  for(const e of es.filter(want).sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true})))
+   parts.push(xmlText(decodeText(e.data.buffer)));
+  return {text:parts.join('\n'),kind:ext.toUpperCase()}}
+ if(['zip','jar','war'].includes(ext)){
+  if(depth>=2)return{text:'',kind:'ZIP',note:'أرشيف داخل أرشيف'};
+  const es=await zipEntries(buf);let parts=[],done=0;
+  for(const e of es){if(e.name.endsWith('/')||done>=60)continue;done++;
+   try{const r=await extractBuffer(e.name.split('/').pop(),e.data.buffer,depth+1);
+    if(r.text.trim())parts.push('['+e.name+']\n'+r.text)}catch(_){}}
+  return{text:parts.join('\n'),kind:'ZIP',note:es.length+' ملف داخل الأرشيف'}}
+ if(ext==='pdf')return{text:await pdfText(buf),kind:'PDF'};
+ if(ext==='rtf')return{text:rtfText(decodeText(buf)),kind:'RTF'};
+ if(ext==='ipynb'){try{const j=JSON.parse(decodeText(buf));
+   return{text:(j.cells||[]).map(c=>Array.isArray(c.source)?c.source.join(''):c.source||'').join('\n'),kind:'Notebook'}}
+  catch(e){}}
+ if(['html','htm','xml','xhtml'].includes(ext))
+  return{text:xmlText(decodeText(buf)),kind:ext.toUpperCase()};
+ if(['srt','vtt'].includes(ext))
+  return{text:decodeText(buf).replace(/^\d+\s*$/gm,'').replace(/^[\d:,.\s>-]+$/gm,'')
+   .replace(/<[^>]+>/g,' '),kind:'ترجمة'};
+ if(TEXT_EXT.has(ext))return{text:decodeText(buf),kind:ext.toUpperCase()};
+ /* unknown / legacy binary (doc ppt xls ...) / anything else */
+ const t=decodeText(buf);
+ if(printableRatio(t)>0.9&&t.trim().length>20)return{text:t,kind:'نص'};
+ const bs=binaryStrings(buf);
+ return{text:bs,kind:ext?ext.toUpperCase():'ملف',
+  note:bs.trim()?'استخراج نص من ملف ثنائي':''}}
+async function mediaInfo(f){
+ const url=URL.createObjectURL(f);try{
+  if(f.type.startsWith('image/')){
+   let dim='',ocr='';
+   try{const bmp=await createImageBitmap(f);dim=bmp.width+'×'+bmp.height;
+    if(window.TextDetector){const r=await new TextDetector().detect(bmp);
+     ocr=r.map(x=>x.rawValue).join('\n')}}catch(e){}
+   return{text:(ocr?ocr+'\n':'')+'صورة '+f.name+' أبعادها '+dim+' حجمها '+f.size+' بايت',
+    kind:'صورة',note:ocr?'نص مستخرج من الصورة':'لا نص داخل الصورة — اسأل عنها أو الصق نصها'}}
+  if(f.type.startsWith('audio/')||f.type.startsWith('video/')){
+   const el=document.createElement(f.type.startsWith('audio/')?'audio':'video');
+   el.preload='metadata';el.src=url;
+   const dur=await new Promise(r=>{el.onloadedmetadata=()=>r(el.duration);
+    el.onerror=()=>r(0);setTimeout(()=>r(0),4000)});
+   return{text:(f.type.startsWith('audio/')?'ملف صوت ':'ملف فيديو ')+f.name+
+    ' مدته '+Math.round(dur||0)+' ثانية حجمه '+f.size+' بايت',
+    kind:f.type.startsWith('audio/')?'صوت':'فيديو',
+    note:'التفريغ الصوتي الكامل يحتاج خادم المشروع — ارفع ترجمة srt معه للأسئلة من محتواه'}}}
+ finally{URL.revokeObjectURL(url)}
+ return null}
+async function extractFile(f){
+ const media=await mediaInfo(f);if(media)return media;
+ if(f.size>120*1024*1024)return{text:'',kind:'كبير',note:'الملف أكبر من ١٢٠ ميجا'};
+ return extractBuffer(f.name,await f.arrayBuffer())}
+async function handleFiles(files){
+ for(const f of files){$('chip').style.display='block';
+  $('chip').textContent='جارٍ تحويل '+f.name+'…';
+  let r={text:'',kind:'',note:''};
+  try{r=await extractFile(f)}catch(e){r.note='تعذر التحويل: '+e.message}
+  if(r.text&&r.text.trim()){const n=makeChunks(r.text,f.name);
+   $('chip').textContent='✓ '+f.name+' ('+r.kind+') — اتحول واتقرأ في '+n+' جزء، اسأل عنه الآن'+(r.note?' — '+r.note:'');
+   setStatus('جاهز')}
+  else{$('chip').textContent='✓ '+f.name+' — اتقبل، لكن لا نص قابل للاستخراج منه'+(r.note?' ('+r.note+')':'')+'، الصق النص';
+   $('paste').style.display='block'}}}
+$('file').onchange=async e=>{const files=[...e.target.files];e.target.value='';await handleFiles(files)};
+document.addEventListener('dragover',e=>e.preventDefault());
+document.addEventListener('drop',e=>{e.preventDefault();
+ if(e.dataTransfer.files.length)handleFiles([...e.dataTransfer.files])});
+document.addEventListener('paste',e=>{if(e.clipboardData.files.length)
+ handleFiles([...e.clipboardData.files])});
 $('paste').oninput=e=>makeChunks(e.target.value,'النص الملصق');
+/*ANYFILE END*/
 let micReady=false,restartT=null,lastFinal='',lastFinalAt=0;
 function setStatus(t,live=false){const st=$('status');st.textContent=t;st.classList.toggle('live',!!live)}
 async function requestMic(){
@@ -281,4 +422,4 @@ $('holoBtn').onclick=()=>{$('holo').classList.add('on');playAll()};
 $('holoClose').onclick=()=>$('holo').classList.remove('on');
 $('gh').onclick=()=>window.open('https://github.com/marbdalftah72-spec/CogitoLearn','_blank');
 loadVoices();speechSynthesis.addEventListener?.('voiceschanged',()=>speechSynthesis.getVoices());
-window.__avatarTest={answer,ask,speak,startRec,requestMic,get listening(){return listening},get recLang(){return recLang}};</script></body></html>
+window.__avatarTest={answer,ask,speak,startRec,requestMic,extractFile,extractBuffer,handleFiles,get chunks(){return chunks},get listening(){return listening},get recLang(){return recLang}};</script></body></html>
