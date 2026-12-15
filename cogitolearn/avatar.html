@@ -20,16 +20,19 @@ button:active{transform:scale(.98)}
 min-height:56px;white-space:pre-wrap;overflow-wrap:anywhere}
 #paste{display:none;width:100%;margin-top:8px;background:#141414;color:#fff;border:1px solid #333;
 border-radius:12px;padding:12px;font:inherit;min-height:80px}
-#holo{display:none;position:fixed;inset:0;background:#000;z-index:20}
+#holo{display:none;position:fixed;inset:0;background:#000;z-index:20;overflow:hidden}
 #holo.on{display:block}
-.hv{position:absolute;width:34vmin;aspect-ratio:9/16;object-fit:cover;background:#000}
-.hv.t{top:calc(50% - 31vmin);left:50%;transform:translate(-50%,-100%) rotate(180deg)}
-.hv.b{bottom:calc(50% - 31vmin);left:50%;transform:translate(-50%,100%)}
-.hv.l{left:calc(50% - 31vmin);top:50%;transform:translate(-100%,-50%) rotate(90deg)}
-.hv.r{right:calc(50% - 31vmin);top:50%;transform:translate(100%,-50%) rotate(-90deg)}
-.mark{position:absolute;left:50%;top:50%;width:12px;height:12px;border:2px solid #fff;
-border-radius:50%;transform:translate(-50%,-50%)}
-#holoClose{position:absolute;bottom:14px;right:50%;transform:translateX(50%);z-index:2}
+/* Pepper's-ghost cross: heads OUTWARD, feet toward the central square.
+   Top upright, bottom 180deg, left -90deg (head left), right 90deg (head right).
+   Figure height 37vmin, feet 11vmin from centre, heads 48vmin from centre: fits screen. */
+.hv{position:absolute;width:20.8vmin;aspect-ratio:9/16;object-fit:cover;background:#000;transform-origin:center}
+.hv.t{left:calc(50% - 10.4vmin);top:calc(50% - 48vmin)}
+.hv.b{left:calc(50% - 10.4vmin);top:calc(50% + 11vmin);transform:rotate(180deg)}
+.hv.l{left:calc(50% - 39.9vmin);top:calc(50% - 18.5vmin);transform:rotate(-90deg)}
+.hv.r{left:calc(50% + 19.1vmin);top:calc(50% - 18.5vmin);transform:rotate(90deg)}
+.mark{position:absolute;left:50%;top:50%;width:22vmin;height:22vmin;background:#000;
+border:1px solid #222;transform:translate(-50%,-50%);z-index:1}
+#holoClose{position:absolute;bottom:14px;right:14px;z-index:2}
 </style></head><body><main>
 <h1>CogitoLearn</h1>
 <div class="stage">
