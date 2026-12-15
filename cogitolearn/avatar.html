@@ -159,27 +159,39 @@ async function speak(text,isGreeting=false){
   ttsSpeak(text,lang,done);
 }
 async function ttsSpeak(text,lang,done){
+  const clean=text.replace(/المصدر\s*:[^\n]*/g,'').replace(/https?:\/\/\S+/g,'').trim();
+  const parts=chunkText(clean).flatMap(p=>{const out=[];let rest=p;
+    while(rest.length>170){let cut=rest.lastIndexOf(' ',170);if(cut<60)cut=170;
+      out.push(rest.slice(0,cut));rest=rest.slice(cut).trim()}
+    if(rest)out.push(rest);return out});
+  let i=0,failed=0;
+  const next=()=>{
+    if(i>=parts.length){if(parts.length&&failed===parts.length)deviceSpeak(clean,lang,done);else done();return}
+    const part=parts[i++],tl=lang.startsWith('en')?'en':'ar';
+    const a=new Audio('https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl='+tl+'&q='+encodeURIComponent(part));
+    a.preload='auto';a.playbackRate=0.84;
+    try{a.preservesPitch=false;a.mozPreservesPitch=false;a.webkitPreservesPitch=false}catch(e){}
+    window.__liveVoiceAudio=a;window.__liveVoicePart=part;
+    a.onplaying=()=>{startMove();$('status').textContent='بيتكلم…'};
+    a.onended=next;a.onerror=()=>{failed++;next()};
+    a.play().catch(()=>{failed++;next()});
+  };
+  next();
+}
+async function deviceSpeak(text,lang,done){
   try{
     const voice=await pickVoice(lang);
     if(!voice){playEmbedded('heard',done);return}
     const chunks=chunkText(text);let left=chunks.length;
     currentUtterances=chunks.map(part=>{
       const u=new SpeechSynthesisUtterance(part);
-      u.voice=voice;u.lang=voice.lang||lang;u.rate=.96;
-      u.pitch=male.test(voice.name+' '+voice.voiceURI)?.92:.82;u.volume=1;
+      u.voice=voice;u.lang=voice.lang||lang;u.rate=.9;u.pitch=.78;u.volume=1;
       u.onstart=()=>{startMove();$('status').textContent='بيتكلم…'};
-      u.onend=()=>{if(--left<=0)done()};
-      u.onerror=()=>{if(--left<=0)done()};
-      return u;
-    });
-    const launch=()=>{try{speechSynthesis.resume()}catch(e){}
-      currentUtterances.forEach(u=>speechSynthesis.speak(u))};
-    if(speechSynthesis.speaking||speechSynthesis.pending){
-      speechSynthesis.cancel();setTimeout(launch,150);
-    }else launch();
-    // Safety: never leave the avatar stuck if Chrome drops onend.
-    setTimeout(()=>{if(speaking&&!speechSynthesis.speaking)done()},
-      Math.min(45000,4000+text.length*110));
+      u.onend=()=>{if(--left<=0)done()};u.onerror=()=>{if(--left<=0)done()};
+      return u});
+    speechSynthesis.cancel();
+    setTimeout(()=>currentUtterances.forEach(u=>speechSynthesis.speak(u)),120);
+    setTimeout(()=>{if(speaking&&!speechSynthesis.speaking)done()},Math.min(45000,4000+text.length*110));
   }catch(e){done()}
 }
 function ask(q){let a=answer(q);$('ans').textContent=a;speak(a)}
