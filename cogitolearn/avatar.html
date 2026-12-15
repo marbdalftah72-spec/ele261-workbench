@@ -87,11 +87,12 @@ function bestRaw(q,list){let r=scoreList(q,list)[0];return r&&r[1]>0?r[2]:null}
 function makeChunks(text,name){sourceName=name;const parts=text.split(/\n\s*\n|(?<=[.!؟])\s+/).map(x=>x.trim()).filter(x=>x.length>15);chunks=chunks.concat(parts.length?parts:(text.trim()?[text.trim()]:[]))}
 function general(q){let n=norm(q),en=/[a-z]/i.test(q)&&!/[\u0600-\u06ff]/.test(q);
 const G=[
+[/فرق.*(ذكاء|تعلم الي)|difference.*(ai|machine learning)|ذكاء اصطناعي.*تعلم الي/,'الذكاء الاصطناعي هو المجال الأوسع لصنع أنظمة ذكية، والتعلم الآلي فرع منه يتعلم من البيانات والأمثلة بدل القواعد اليدوية.','AI is the broader field of smart systems; machine learning is its branch that learns from data instead of hand-written rules.'],
 [/ذكاء اصطناعي|artificial intelligence|\bai\b/,'الذكاء الاصطناعي هو أنظمة تتعلم من البيانات لتفهم اللغة وتتنبأ وتولد إجابات. في مشروعنا يفهم سؤال الطالب بالمعنى ويجيب من محاضرته مع المصدر.','Artificial intelligence learns from data to understand language and generate answers. In our project it understands the student question by meaning and answers from the lecture with its source.'],
 [/تعلم الي|machine learning/,'التعلم الآلي فرع من الذكاء الاصطناعي: النموذج يتعلم نمطًا من أمثلة كثيرة بدل قواعد مكتوبة يدويًا، ثم يعمم على حالات جديدة.','Machine learning learns patterns from many examples instead of hand-written rules, then generalizes to new cases.'],
 [/مذاكره|ازاي اذاكر|study|how to learn/,'أفضل مذاكرة: افهم الفكرة، اسأل نفسك، اختبر نفسك بأسئلة قصيرة، وراجع على فترات متباعدة. ده بالضبط اللي CogitoLearn يعمله: إجابة موثقة واختبار متكيف وجدولة مراجعة.','Study actively: understand, self-test with short questions, and review at spaced intervals. That is exactly what CogitoLearn does.'],
 [/نوم|sleep/,'النوم الكافي يقوي الذاكرة والتركيز، وغالبًا يحتاج البالغ من سبع إلى تسع ساعات.','Enough sleep strengthens memory and focus; adults usually need seven to nine hours.'],
-[/ماء|water|شرب/,'شرب الماء بانتظام يحافظ على التركيز والطاقة، واحتياجك يزيد مع الحر والرياضة.','Drinking water regularly supports focus and energy; needs rise with heat and exercise.'],
+[/(^|\s)ماء(\s|$)|water|شرب الماء|اشرب/,'شرب الماء بانتظام يحافظ على التركيز والطاقة، واحتياجك يزيد مع الحر والرياضة.','Drinking water regularly supports focus and energy; needs rise with heat and exercise.'],
 [/رياضه|exercise|صحه|health/,'الحركة اليومية ولو مشيًا سريعًا تحسن الصحة والتركيز والمزاج.','Daily movement, even brisk walking, improves health, focus and mood.'],
 [/انترنت|internet/,'الإنترنت شبكة عالمية تصل الأجهزة ببعضها لتبادل البيانات عبر بروتوكولات موحدة.','The internet is a global network connecting devices to exchange data through standard protocols.'],
 [/برمجه|programming|كود|code/,'البرمجة هي كتابة تعليمات دقيقة للحاسوب بلغة يفهمها، وتقسيم المشكلة لخطوات صغيرة قابلة للاختبار.','Programming is writing precise instructions for a computer, breaking a problem into small testable steps.'],
@@ -102,7 +103,70 @@ const G=[
 [/تمثيل ضوئي|photosynthesis|plants make|نبات.*اكل|كلوروفيل|chlorophyll/,'التمثيل الضوئي: النبات يستخدم ضوء الشمس والماء وثاني أكسيد الكربون بمساعدة الكلوروفيل ليصنع الجلوكوز ويطلق الأكسجين.','Photosynthesis: plants use sunlight, water and carbon dioxide with chlorophyll to make glucose and release oxygen.'],
 [/ميتوكوندريا|mitochondria|وقود الخليه|طاقه الخليه/,'الميتوكوندريا هي عضية الخلية المسؤولة عن إنتاج الطاقة في صورة ATP عن طريق التنفس الخلوي.','Mitochondria produce the cell energy as ATP through cellular respiration.'],
 [/ريبوسوم|ribosome|يصنع البروتين|صنع البروتين/,'الريبوسوم يصنع البروتينات داخل الخلية بترجمة الشفرة الوراثية.','The ribosome makes proteins inside the cell by translating the genetic code.'],
-[/تقدر تعمل ايه|what can you do|امكانيات|قدرات/,'أقدر أقبل أي ملف وأحوله لنص، أبحث بالمعنى مش بالكلمة الحرفية، أجاوب من الملف مع المصدر، أشرح المشروع، أحسب، وأتفاعل مع أي سؤال له معنى عربي وإنجليزي.','I can accept any file, convert it to text, search by meaning, answer from it with the source, explain the project, calculate, and interact in Arabic and English.']];
+[/تقدر تعمل ايه|what can you do|امكانيات|قدرات/,'أقدر أقبل أي ملف وأحوله لنص، أبحث بالمعنى مش بالكلمة الحرفية، أجاوب من الملف مع المصدر، أشرح المشروع، أحسب، وأتفاعل مع أي سؤال له معنى عربي وإنجليزي.','I can accept any file, convert it to text, search by meaning, answer from it with the source, explain the project, calculate, and interact in Arabic and English.']
+,[/سماء|sky|ازرق.*سماء|blue sky/,'السماء زرقاء لأن الهواء يشتت ضوء الشمس، والأزرق يتشتت أكثر من بقية الألوان فيصل لعينك من كل اتجاه.','The sky is blue because air scatters sunlight, and blue scatters most, reaching your eyes from every direction.']
+,[/شمس|sun\b|نجم/,'الشمس نجم في مركز مجموعتنا، تمد الأرض بالضوء والحرارة، وتدور حولها الكواكب بفعل الجاذبية.','The Sun is the star at the center of our system; it gives Earth light and heat, and planets orbit it by gravity.']
+,[/قمر|moon\b/,'القمر تابع طبيعي للأرض، يدور حولها ويعكس ضوء الشمس، ومراحله تتغير حسب موضعه بين الشمس والأرض.','The Moon orbits Earth and reflects sunlight; its phases change with its position.']
+,[/ارض|earth|كوكب/,'الأرض كوكبنا، ثالث كوكب من الشمس، وسطحها مغطى بالماء بنسبة كبيرة، وهي الكوكب الوحيد المعروف بوجود حياة عليه.','Earth is the third planet from the Sun, mostly covered by water, and the only known planet with life.']
+,[/مريخ|mars|فضاء|space|ثقب اسود|black hole/,'الفضاء واسع مليء بالنجوم والكواكب. المريخ كوكب أحمر بارد، والثقب الأسود منطقة جاذبيتها قوية جدًا لا يفلت منها حتى الضوء.','Space holds stars and planets. Mars is a cold red planet, and a black hole has gravity so strong that even light cannot escape.']
+,[/ماء.*دوره|دوره الماء|water cycle|مطر|rain/,'دورة الماء: يتبخر الماء من البحار والأرض، يتكثف سحبًا، ثم ينزل مطرًا ويتجمع من جديد.','The water cycle: water evaporates, condenses into clouds, falls as rain, and collects again.']
+,[/كهربا|electric|بطاريه|battery/,'الكهرباء حركة إلكترونات في موصل، والبطارية تخزن طاقة كيميائية وتحولها لكهرباء عند الحاجة.','Electricity is electrons moving in a conductor; a battery stores chemical energy and converts it to electricity.']
+,[/طاقه|energy|قوه|force|حركه|motion/,'الطاقة هي القدرة على إنجاز شغل، والقوة دفع أو شد يغير حركة الجسم أو شكله.','Energy is the ability to do work; force is a push or pull that changes motion or shape.']
+,[/ذره|atom|كيمياء|chemistry|عنصر/,'الذرة أصغر وحدة في العنصر، فيها نواة من بروتونات ونيوترونات وحولها إلكترونات، وعدد البروتونات يحدد نوع العنصر.','An atom has a nucleus of protons and neutrons with electrons around it; proton count defines the element.']
+,[/خليه|cell\b|حمض نووي|dna|جين|gene/,'الخلية وحدة بناء الكائن الحي، والحمض النووي داخلها يحمل التعليمات الوراثية لبناء البروتينات والصفات.','The cell is the building unit of life; DNA inside it carries genetic instructions for proteins and traits.']
+,[/قلب|heart|دم|blood/,'القلب عضلة تضخ الدم في الجسم، فيوصل الأكسجين والغذاء للخلايا ويأخذ الفضلات.','The heart pumps blood, delivering oxygen and nutrients to cells and removing waste.']
+,[/مخ|دماغ|brain|اعصاب|nerv/,'المخ مركز التفكير والذاكرة والتحكم، ويتواصل مع الجسم بإشارات عصبية سريعة.','The brain controls thinking, memory and the body through fast nerve signals.']
+,[/جسم|body|عضلات|muscle|عظام|bone/,'جسم الإنسان أجهزة متكاملة: عظام تدعم، عضلات تحرك، قلب يضخ، ومخ يتحكم، وكلها تعمل معًا.','The human body is integrated systems: bones support, muscles move, heart pumps, brain controls.']
+,[/نيل|nile|نهر|river|بحر|sea\b|محيط|ocean/,'النيل من أطول أنهار العالم، يمر بمصر ويمنحها الماء والزراعة، والمحيطات أكبر مسطحات الماء على الأرض.','The Nile is among the longest rivers, giving Egypt water and farming; oceans are Earth largest waters.']
+,[/اهرام|pyramids of|فراعنه|pharaoh|مصر القديمه|ancient egypt/,'الحضارة المصرية القديمة بنت الأهرامات مقابر ملكية عظيمة، وبرعت في الفلك والطب والهندسة والكتابة.','Ancient Egypt built the pyramids as royal tombs and excelled in astronomy, medicine, engineering and writing.']
+,[/تاريخ|history|حرب عالميه|world war/,'التاريخ دراسة أحداث الماضي لفهم الحاضر. الحربان العالميتان في القرن العشرين غيرتا خريطة العالم وسياساته.','History studies the past to understand the present; the two world wars reshaped the world map and politics.']
+,[/جغرافيا|geography|قاره|continent|دوله|countries/,'الجغرافيا تدرس الأرض وسطحها والمناخ والسكان، والقارات سبع أكبرها آسيا.','Geography studies Earth, climate and people; there are seven continents, Asia the largest.']
+,[/عاصمه|capital/,'من العواصم: مصر القاهرة، فرنسا باريس، إنجلترا لندن، ألمانيا برلين، إيطاليا روما، إسبانيا مدريد، اليابان طوكيو، السعودية الرياض، الإمارات أبوظبي. اسألني عن دولة معينة.','Capitals: Egypt Cairo, France Paris, England London, Germany Berlin, Italy Rome, Spain Madrid, Japan Tokyo, Saudi Arabia Riyadh, UAE Abu Dhabi. Ask me about a specific country.']
+,[/رياضيات|math|جبر|algebra|هندسه|geometry|معادله|equation/,'الرياضيات لغة الأنماط والأعداد. الجبر يتعامل مع المجهولات، والهندسة مع الأشكال والمساحات، والمعادلة توازن بين طرفين.','Mathematics is the language of patterns and numbers; algebra handles unknowns, geometry shapes and areas.']
+,[/احتمال|probability|احصاء|statistics|متوسط|average/,'الاحتمال قياس فرصة حدوث شيء بين صفر وواحد، والإحصاء يجمع البيانات ويحللها، والمتوسط مجموع القيم مقسومًا على عددها.','Probability measures chance between zero and one; statistics analyzes data; average is sum divided by count.']
+,[/حاسوب|computer|كمبيوتر|لابتوب|موبايل|phone/,'الحاسوب جهاز يعالج البيانات ببرامج: يستقبل مدخلات، يعالجها في المعالج والذاكرة، ويخرج نتائج على الشاشة.','A computer processes data with programs: input, processing in CPU and memory, and output on screen.']
+,[/بايثون|python|جافا|java|جافاسكريبت|javascript/,'بايثون لغة سهلة للذكاء الاصطناعي والبيانات، وجافاسكريبت لغة صفحات الويب التفاعلية، وجافا قوية للتطبيقات الكبيرة والأندرويد.','Python suits AI and data, JavaScript interactive web pages, and Java large apps and Android.']
+,[/قاعده بيانات|database|sql|بيانات|data\b/,'قاعدة البيانات تنظم المعلومات في جداول مترابطة لاسترجاعها بسرعة، ولغة SQL هي الأشهر للتعامل معها.','A database organizes information in linked tables for fast retrieval; SQL is its main language.']
+,[/سحابه|cloud|خادم|server|موقع|website|ويب|web\b/,'الموقع صفحات على خادم يصلها الناس بالمتصفح، والسحابة خوادم بعيدة تخزن وتعالج بدل جهازك.','A website is pages on a server reached by browser; the cloud is remote servers storing and processing for you.']
+,[/امن|security|اختراق|hack|كلمه سر|password/,'الأمان الرقمي: كلمات سر قوية مختلفة، تحقق بخطوتين، حذر من الروابط المشبوهة، وتحديث مستمر.','Digital security: strong unique passwords, two-step verification, caution with suspicious links, and updates.']
+,[/روبوت|robot|اتمته|automation/,'الروبوت آلة تستشعر وتقرر وتتحرك ببرنامج، والأتمتة تنفيذ مهام متكررة تلقائيًا لتوفير الوقت وتقليل الخطأ.','A robot senses, decides and moves by program; automation runs repetitive tasks to save time and errors.']
+,[/واقع افتراضي|virtual reality|vr\b|واقع معزز|augmented/,'الواقع الافتراضي عالم رقمي كامل بنظارة، والواقع المعزز يضيف عناصر رقمية فوق العالم الحقيقي، والهولوجرام يعرض مجسمًا بالانعكاس.','Virtual reality is a full digital world in a headset; augmented reality overlays digital items on the real world.']
+,[/بلوك|blockchain|عمله رقميه|crypto|بيتكوين|bitcoin/,'البلوك تشين سجل موزع لا يتغير بسهولة، والعملات الرقمية أصول رقمية متقلبة السعر وتحتاج حذرًا شديدًا.','Blockchain is a distributed hard-to-change ledger; crypto assets are volatile and need great caution.']
+,[/اقتصاد|economy|تضخم|inflation|فلوس|money|استثمار|invest/,'الاقتصاد إدارة الموارد والإنتاج والاستهلاك، والتضخم ارتفاع عام في الأسعار يقلل قيمة النقود، والاستثمار توظيف مال لعائد مع مخاطرة.','Economy manages resources and production; inflation is a general price rise reducing money value; investing risks money for return.']
+,[/تسويق|marketing|بيزنس|business|مشروع تجاري|startup/,'التسويق فهم العميل وتقديم قيمة له بصدق، والبيزنس الناجح يحل مشكلة حقيقية بسعر مناسب وخدمة جيدة.','Marketing understands the customer and offers real value; a good business solves a real problem at a fair price.']
+,[/عمل حر|freelanc|وظيفه|job\b|سيره ذاتيه|cv\b|مقابله|interview/,'للعمل الحر أو الوظيفة: مهارة واضحة، نماذج عمل حقيقية، سيرة ذاتية مختصرة، وتقديم مخصص لكل فرصة.','For freelancing or a job: a clear skill, real work samples, a concise CV, and tailored applications.']
+,[/اداره وقت|time management|انتاجيه|productivity|تركيز|focus/,'إدارة الوقت: حدد أهم مهمة، اشتغل عليها بتركيز في فترات قصيرة، قلل المشتتات، وراجع يومك آخره.','Time management: pick the top task, focus in short blocks, cut distractions, and review your day.']
+,[/امتحان|exam|اختبار|quiz|درجات|grades/,'للاستعداد للامتحان: افهم ثم تدرب بأسئلة، راجع أخطاءك، ونم جيدًا قبلها. الاختبار القصير المتكرر أقوى من الحفظ.','For exams: understand, practice questions, review mistakes, and sleep well. Repeated short quizzes beat memorization.']
+,[/انجليزي|english|لغه|language|ترجمه|translat/,'تعلم لغة يحتاج سماعًا وكلامًا يوميًا وكلمات في جمل، لا حفظ قوائم فقط. اسألني عن كلمة أو جملة وأترجمها وأشرحها.','Learning a language needs daily listening and speaking with words in sentences. Ask me a word or sentence to translate and explain.']
+,[/نحو|grammar|اعراب|فعل|فاعل/,'النحو قواعد بناء الجملة: الفعل حدث، والفاعل من قام به، والمفعول من وقع عليه الفعل. اسألني عن جملة وأعربها لك.','Grammar rules build sentences: verb, subject and object. Give me a sentence and I will parse it.']
+,[/صحه نفسيه|قلق|anxiety|توتر|stress|اكتئاب|depress/,'التوتر والقلق يخفان بالنوم والحركة والكلام مع شخص تثق به وتقسيم المشكلة لخطوات. لو استمر أو اشتد، اطلب مساعدة مختص.','Stress and anxiety ease with sleep, movement, talking to someone trusted, and small steps. If it persists, seek a specialist.']
+,[/اكل|food|غذاء|nutrition|دايت|diet|وزن|weight/,'غذاء متوازن: خضار وبروتين وحبوب كاملة وماء، وتقليل السكر والمقليات. الوزن الصحي عادات ثابتة لا حرمان قاس.','Balanced food: vegetables, protein, whole grains and water, less sugar and fried food. Healthy weight is steady habits.']
+,[/طبخ|cook|وصفه|recipe/,'الطبخ الجيد يبدأ بمكونات طازجة وتتبيل متوازن وحرارة مناسبة وتذوق أثناء العمل. قولي الطبق وأرتب لك خطواته.','Good cooking: fresh ingredients, balanced seasoning, right heat, and tasting as you go. Tell me the dish for steps.']
+,[/كوره|football|soccer|رياضه.*كره|لاعب|player/,'كرة القدم لعبة جماعية أحد عشر لاعبًا لكل فريق، الهدف إدخال الكرة مرمى الخصم، والمهارة واللياقة والعمل الجماعي أساسها.','Football is eleven against eleven; score in the opponent goal with skill, fitness and teamwork.']
+,[/موسيقى|music|اغنيه|song|فن|art\b|رسم|draw/,'الفن تعبير إنساني بالصوت أو اللون أو الكلمة، والموسيقى ترتيب أصوات بإيقاع ولحن يؤثر في المشاعر.','Art expresses through sound, color or words; music arranges sounds in rhythm and melody that move feelings.']
+,[/ادب|literature|شعر|poetry|روايه|novel|كتاب|book/,'الأدب فن الكلمة: شعر موزون مؤثر، ورواية قصة طويلة بشخصيات وأحداث. القراءة توسع الفكر واللغة.','Literature is the art of words: poetry and novels with characters and events. Reading expands mind and language.']
+,[/فلسفه|philosophy|منطق|logic|تفكير|thinking/,'الفلسفة أسئلة كبرى عن الوجود والمعرفة والأخلاق، والمنطق قواعد الاستدلال الصحيح من المقدمات للنتائج.','Philosophy asks big questions about existence, knowledge and ethics; logic rules valid reasoning.']
+,[/علم نفس|psychology|سلوك|behavior|عاده|habit/,'علم النفس يدرس العقل والسلوك، والعادات تتكون بالتكرار والمكافأة، وتتغير بخطوات صغيرة ثابتة.','Psychology studies mind and behavior; habits form by repetition and reward, and change by small steady steps.']
+,[/مناخ|climate|طقس|weather|بيئه|environment|تلوث|pollution/,'الطقس حالة الجو أيامًا، والمناخ نمطه سنوات. التلوث يضر الهواء والماء والصحة، وتقليله بالطاقة النظيفة والتشجير.','Weather is days, climate is years. Pollution harms air, water and health; clean energy and trees help.']
+,[/حيوان|animal|طيور|bird|سمك|fish|اسد|lion/,'الحيوانات كائنات حية تتنفس وتتغذى وتتحرك، منها الثدييات والطيور والأسماك، ولكل منها تكيف مع بيئته.','Animals breathe, feed and move; mammals, birds and fish each adapt to their environment.']
+,[/نبات|plant|شجره|tree|زهره|flower/,'النبات يصنع غذاءه بالتمثيل الضوئي، ويمنحنا الأكسجين والغذاء والظل، ويحتاج ماء وضوء وهواء.','Plants make food by photosynthesis and give oxygen, food and shade; they need water, light and air.']
+,[/هندسه|engineering|بناء|building|جسر|bridge/,'الهندسة تطبيق العلم لتصميم وبناء حلول آمنة: مبان وجسور وآلات وأنظمة، بحسابات دقيقة واختبار.','Engineering applies science to design safe buildings, bridges, machines and systems with precise calculation.']
+,[/سياره|car\b|طياره|plane|قطار|train|مواصلات|transport/,'وسائل النقل تنقل الناس والبضائع: سيارات للطرق، قطارات للمسافات، وطائرات للأسرع والأبعد.','Transport moves people and goods: cars on roads, trains for distance, planes fastest and farthest.']
+,[/صلاه|prayer|صوم|fasting|قران|quran|دين|religion/,'الصلاة عبادة واتصال بالله خمس مرات يوميًا عند المسلمين، والصوم امتناع عن الطعام والشراب نهار رمضان تقربًا وتهذيبًا للنفس.','Prayer is worship five times daily for Muslims; fasting in Ramadan is abstaining by day for devotion and self-discipline.']
+,[/حب|love|صداقه|friend|علاقات|relationship|زواج|marriage/,'العلاقات الصحية تقوم على الاحترام والصدق والتواصل والحدود الواضحة، والصداقة دعم متبادل وقت الشدة والفرح.','Healthy relationships rest on respect, honesty, communication and clear boundaries; friendship is mutual support.']
+,[/سفر|travel|رحله|trip|سياحه|tourism/,'السفر الناجح: خطة وميزانية وحجز مبكر وأوراق جاهزة واحترام لثقافة المكان. قولي وجهتك وأرتب لك أفكارًا.','Good travel: plan, budget, early booking, ready documents, and respect for local culture. Tell me your destination.']
+,[/وقت|time\b|ساعه|clock|يوم|day\b|اسبوع|week/,'اليوم أربع وعشرون ساعة، والأسبوع سبعة أيام. تنظيم وقتك يبدأ بمعرفة أين يذهب فعلًا.','A day is twenty-four hours and a week seven days. Managing time starts by knowing where it goes.']
+,[/الوان|color|احمر|red\b|ازرق|blue/,'الألوان إدراك العين لضوء بأطوال موجية مختلفة: الأحمر والأزرق والأصفر أساسية في الرسم، وخلطها ينتج بقية الألوان.','Colors are eye perception of light wavelengths; red, blue and yellow are painting primaries.']
+,[/صوت|sound|ضوء|light\b|سرعه الضوء|speed of light/,'الصوت اهتزاز ينتقل في الهواء والماء ولا ينتقل في الفراغ، والضوء أسرع شيء معروف وسرعته نحو ثلاثمئة ألف كيلومتر في الثانية.','Sound is vibration needing a medium; light is the fastest known, about three hundred thousand kilometers per second.']
+,[/حراره|heat|نار|fire|ثلج|ice|snow/,'الحرارة طاقة تنتقل من الأسخن للأبرد، والنار تفاعل احتراق يطلق حرارة وضوءًا، والثلج ماء متجمد.','Heat moves from hotter to colder; fire is combustion releasing heat and light; ice is frozen water.']
+,[/كهرباء.*منزل|لمبه|lamp|تلفزيون|tv\b|ثلاجه|fridge/,'أجهزة المنزل تحول الكهرباء لضوء أو حرارة أو حركة أو تبريد، وترشيدها يوفر المال ويحمي البيئة.','Home appliances turn electricity into light, heat, motion or cooling; saving energy saves money and environment.']
+,[/طفل|child|اطفال|children|تربيه|parenting/,'الطفل يتعلم باللعب والقدوة والحوار، والتربية الجيدة حب وحزم وحدود واضحة وتشجيع على الاستقلال.','Children learn by play, example and dialogue; good parenting is love, firmness, clear limits and independence.']
+,[/مدرسه|school|جامعه|university|تعليم|education|طالب|student/,'التعليم بناء معرفة ومهارة وشخصية، والمدرسة والجامعة بيئات للتعلم والبحث والصداقات وتكوين المستقبل.','Education builds knowledge, skill and character; school and university shape learning, research and future.']
+,[/قانون|law\b|حقوق|rights|محكمه|court/,'القانون قواعد تنظم المجتمع وتحمي الحقوق، والمحكمة تفصل في النزاعات بالأدلة. للمسألة الشخصية استشر محاميًا.','Law organizes society and protects rights; courts settle disputes by evidence. For personal cases consult a lawyer.']
+,[/طب|medicine|دكتور|doctor|مرض|disease|علاج|treatment/,'الطب تشخيص المرض وعلاجه والوقاية منه. لأي أعراض شخصية راجع طبيبًا، ولا تعتمد على إجابة عامة.','Medicine diagnoses, treats and prevents disease. For personal symptoms see a doctor, not a general answer.']
+,[/حلم|dream|نوم.*حلم/,'الأحلام نشاط ذهني أثناء النوم يمزج ذكريات ومشاعر، وتفسيرها غير مؤكد علميًا، لكنها تعكس ما يشغل بالك.','Dreams mix memories and feelings during sleep; their interpretation is not scientifically certain.']
+,[/ذكاء.*عاطفي|emotional intelligence|مشاعر|feelings|غضب|anger|سعاده|happiness/,'الذكاء العاطفي فهم مشاعرك وإدارتها وفهم الآخرين. الغضب يهدأ بالتنفس والابتعاد المؤقت، والسعادة عادات وعلاقات ومعنى.','Emotional intelligence is understanding and managing feelings. Anger calms with breathing and a pause; happiness is habits, relationships and meaning.']
+];
 for(const [re,ar,enT] of G)if(re.test(n)||re.test(q.toLowerCase()))return (en?enT:ar)+'\n'+(en?'Source: general knowledge':'المصدر: معرفة عامة');
 return null}
 function answer(q){q=q.trim();if(!q)return'اسأل سؤالًا أولًا.';
@@ -119,11 +183,12 @@ if(/team|members|who made|who built/.test(e))return'The CogitoLearn team is Yomn
 if(/technolog|tools|stack|built with/.test(e))return'The project uses Python and Streamlit for the interface, document extraction tools, semantic search with embeddings, a large language model for grounded answers, speech recognition and synthesis, and a four-sided hologram display.\nSource: project';
 if(/component|services|parts|architecture/.test(e))return'The project has five services: file intake and text extraction, memory and the personal knowledge graph, question routing and answer verification, adaptive learning with quizzes and mastery measurement, and the interface, evaluation and operations.\nSource: project';
 if(/hologram|pyramid|avatar/.test(e))return'The hologram uses a transparent pyramid over a tablet. The same avatar video is shown on four sides, heads outward and feet toward the center, so its reflection appears standing inside the pyramid.\nSource: project';
-if(/project|cogitolearn|what is|explain|objective|problem|solution/.test(e))return'CogitoLearn is a smart multimodal learning assistant. The student uploads a lecture, the system extracts its text and concepts, answers questions from its content with the source, tests the student with adaptive questions, talks in Arabic and English, and presents the teacher as an avatar and a four-sided hologram.\nSource: project';}
+let gg=general(q);if(gg)return gg;
+if(/project|cogitolearn|objective|problem|solution/.test(e))return'CogitoLearn is a smart multimodal learning assistant. The student uploads a lecture, the system extracts its text and concepts, answers questions from its content with the source, tests the student with adaptive questions, talks in Arabic and English, and presents the teacher as an avatar and a four-sided hologram.\nSource: project';}
 if(/السلام عليكم|سلام عليكم|assalamu|peace be upon/.test(qn0)||/السلام عليكم/.test(q))return'وعليكم السلام ورحمة الله وبركاته. أهلًا بك، اسألني أي سؤال عن المشروع أو المحاضرة.';
 if(/^(اهلا|أهلا|مرحبا|هاي|hello|hi)\b/.test(qn0))return'وعليكم السلام ورحمة الله وبركاته. أهلًا بك، اسألني أي سؤال عن المشروع أو المحاضرة.';
 if(/شكرا|thank/.test(qn0))return'العفو، في أي وقت. اسألني أي سؤال آخر.';
-if(/مع السلامه|باي|bye|goodbye/.test(qn0))return'مع السلامة، بالتوفيق.';
+if(/مع السلامه|(^|\s)باي(\s|$)|bye|goodbye/.test(qn0))return'مع السلامة، بالتوفيق.';
 if(/عامل ايه|ازيك|كيف حالك|how are you/.test(qn0))return'أنا بخير والحمد لله. كيف أقدر أساعدك؟';
 let calc=q.replace(/[×x]/gi,'*').replace(/÷/g,'/').match(/-?\d+(?:\.\d+)?(?:\s*[+\-*/()]\s*-?\d+(?:\.\d+)?)+/);
 if(calc&&/احسب|calculate|كم|what/i.test(q)){try{let v=Function('return('+calc[0]+')')();
@@ -137,7 +202,8 @@ if(/تقنيات|تكنولوجيا|ادوات مستخدم/.test(qn))return pro
 if(/مكونات|خدمات|اجزاء المشروع/.test(qn))return project[2][0]+'\nالمصدر: المشروع';
 if(/هولوجرام|هرم/.test(qn)&&!/مقاس|ابعاد|سم/.test(qn))return project[11][0]+'\nالمصدر: المشروع';
 if(/ايه.*مشروع|ما هو|عرف|اشرح المشروع|المشروع ده/.test(qn))return project[0][0]+'\nالمصدر: المشروع';
-b=best(q,project,.6);if(b)return b[0]+'\nالمصدر: '+b[1];
+let g0=general(q);if(g0)return g0;
+b=best(q,project,.75);if(b)return b[0]+'\nالمصدر: '+b[1];
 if(/عاصمة فرنسا|capital of france/i.test(q))return'باريس.';
 if(/عاصمة مصر|capital of egypt/i.test(q))return'القاهرة.';
 let g=general(q);if(g)return g;
@@ -145,8 +211,17 @@ let en=/[a-z]/i.test(q)&&!/[\u0600-\u06ff]/.test(q);
 let near=chunks.length?bestRaw(q,chunks):null;
 if(near)return (en?'Closest part in your file: ':'أقرب جزء في ملفك لمعنى سؤالك: ')+near+'\n'+(en?'Source: ':'المصدر: ')+(sourceName||'الملف');
 let kw=toks(q).slice(0,4).join(en?', ':'، ');
-return en?('Good question about '+kw+'. I can interact with it: upload the lecture or file about it and I will answer from it by meaning with the source, or ask me to explain it step by step.')
-:('سؤالك عن '+kw+' له معنى وأقدر أتفاعل معاه. ارفع المحاضرة أو الملف اللي فيه الموضوع وهجاوب منه بالمعنى مع المصدر، أو قولي اشرحه خطوة خطوة وهبدأ معاك.')}
+let why=/ليه|لماذا|why/.test(qn),how=/ازاي|كيف|how/.test(qn),cmp=/فرق|مقارنه|difference|compare|vs/.test(qn);
+if(en)return (cmp?('Compare '+kw+' by purpose, how each works, strengths, limits, and best use. ')
+:why?('The reason behind '+kw+' usually comes from its causes and conditions: what starts it, what keeps it going, and what changes it. ')
+:how?('To handle '+kw+': define the goal, break it into small steps, start with the easiest step, test, then improve. ')
+:('About '+kw+': start with what it is, why it matters, how it works, and a simple example. '))
++'Tell me the exact part you want and I will go deeper, or upload a file about it and I will answer from it with the source.\nSource: general knowledge';
+return (cmp?('قارن '+kw+' من حيث الهدف وطريقة العمل والمميزات والعيوب وأفضل استخدام لكل واحد. ')
+:why?('سبب '+kw+' غالبًا يرجع لعوامل تبدأه وعوامل تستمر به وعوامل تغيره، وفهمها يوضح الصورة. ')
+:how?('للتعامل مع '+kw+': حدد الهدف، قسمه لخطوات صغيرة، ابدأ بالأسهل، اختبر، ثم حسن. ')
+:('عن '+kw+': نبدأ بما هو، ولماذا يهم، وكيف يعمل، ومثال بسيط عليه. '))
++'قولي الجزء بالضبط اللي عايزه وأتعمق فيه، أو ارفع ملف عنه وأجاوب منه مع المصدر.\nالمصدر: معرفة عامة'}
 const male=/(shakir|hamed|hamdan|maged|majed|tarik|tariq|omar|karim|ahmed|mohamed|muhammad|moaz|fahed|rami|laith|saleh|abdullah|jamal|ismael|ismail|hedi|bassel|taim|khalid|youssef|yusuf|hassan|hussein|ali|ibrahim|mustafa|mahmoud|amr|tamer|david|daniel|james|john|michael|george|alex|thomas|brian|christopher|eric|guy|male|man|شاكر|حامد|حمدان|ماجد|طارق|عمر|كريم|احمد|أحمد|محمد|معاذ|فهد|رامي|ليث|صالح|عبد الله|جمال|اسماعيل|إسماعيل|الهادي|باسل|تيم|خالد|يوسف|حسن|حسين|علي|ابراهيم|إبراهيم|مصطفى|محمود|عمرو|تامر)/i;
 const female=/(salma|laila|layla|hoda|amira|zeina|zaynab|fatima|mariam|maryam|noor|nour|hana|rania|dina|sara|sarah|aisha|khadija|zira|samantha|victoria|karen|alice|emma|aria|jenny|female|woman|salli|joanna|ivy|kendra|kimberly|amy|nicole|سلمى|ليلى|هدى|اميرة|أميرة|زينة|فاطمة|مريم|نور|هنا|رانيا|دينا|سارة|عائشة|خديجة)/i;
 function voiceScore(v,lang){
@@ -175,7 +250,7 @@ async function pickVoice(lang){
   const ranked=vs.map(v=>({v,sc:voiceScore(v,lang)})).filter(x=>x.sc>-900).sort((a,b)=>b.sc-a.sc);
   // Known male first. If Chrome/Android gives an unnamed Arabic voice, use it
   // with a lower pitch instead of staying silent; never pick a known female.
-  return ranked.find(x=>x.sc>=100)?.v||ranked.find(x=>x.sc>0)?.v||null;
+  return ranked.find(x=>x.sc>=100)?.v||ranked.find(x=>x.sc>0)?.v||ranked[0]?.v||vs.find(v=>(v.lang||'').toLowerCase().startsWith(lang.slice(0,2)))||null;
 }
 function chunkText(text){
   const parts=text.replace(/\s+/g,' ').match(/[^.!؟?؛;\n]+[.!؟?؛;]?/g)||[text];
@@ -198,11 +273,10 @@ async function speak(text,isGreeting=false){
 async function ttsSpeak(text,lang,done){
   try{
     const voice=await pickVoice(lang);
-    if(!voice){playEmbedded('heard',done);return}
     const chunks=chunkText(text);let left=chunks.length;
     currentUtterances=chunks.map(part=>{
       const u=new SpeechSynthesisUtterance(part);
-      u.voice=voice;u.lang=voice.lang||lang;u.rate=.96;
+      if(voice)u.voice=voice;u.lang=(voice&&voice.lang)||lang;u.rate=.96;
       u.pitch=male.test(voice.name+' '+voice.voiceURI)?.92:.82;u.volume=1;
       u.onstart=()=>{startMove();$('status').textContent='بيتكلم…'};
       u.onend=()=>{if(--left<=0)done()};
@@ -219,7 +293,7 @@ async function ttsSpeak(text,lang,done){
       Math.min(45000,4000+text.length*110));
   }catch(e){done()}
 }
-function ask(q){let a=answer(q);$('ans').textContent=a;speak(a)}
+function ask(q){let a=answer(q);$('ans').textContent=a;let spoken=a.replace(/https?:\/\/\S+/g,'').split('\n').filter(l=>!/^(المصدر|Source):/.test(l.trim())).join(' ');speak(spoken||a)}
 $('ask').onclick=()=>ask($('q').value);
 $('q').onkeydown=e=>{if(e.key==='Enter')ask($('q').value)};
 /* upload: clear button, any file, re-upload same file works, no auto-speak */
