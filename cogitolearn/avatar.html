@@ -424,4 +424,71 @@ if(new URLSearchParams(location.search).has('demo')){
  let i=0;const run=()=>{if(i>=steps.length)return;cap.textContent=steps[i][0];steps[i][1]();i++;setTimeout(run,2600)};
  setTimeout(run,600);
 }
+</script><script>
+/* STRONG semantic layer: any wording, dialect, ASR errors */
+synGroups.push(
+["مشروع","بروجكت","project","cogitolearn","كوجيتو","كوجيتوليرن","نظام","منصه","تطبيق","برنامج","فكره","هدف","بيعمل ايه","بيفيد","لازمه ايه","ايه ده"],
+["افاتار","افتار","avatar","دكتور","معلم","شخصيه","وجه","بيتكلم","ينطق","صوت"],
+["هولوجرام","هولوغرام","هرم","hologram","pyramid","انعكاس","رباعي","مقلوب","راسه بره"],
+["ملف","فايل","file","محاضره","lecture","مستند","document","رفع","upload","بي دي اف","pdf","باوربوينت","pptx","وورد","docx"],
+["سؤال","اسئله","question","quiz","اختبار","امتحان","كويز","يختبر","تقييم"],
+["اجابه","رد","answer","يجاوب","يرد","حل","شرح","يفهم","فهم","معنى","دلالي","semantic","مرادفات","صياغه"],
+["طالب","student","مذاكره","دراسه","تعلم","study","learn","فهمه","مستواه","اتقان","mastery"],
+["مراجعه","review","نسيان","forget","جدوله","schedule","ذاكره","memory","fsrs"],
+["فريق","team","اعضاء","members","مين عمل","مين اشتغل","اصحاب المشروع"],
+["تقنيات","tools","technologies","ادوات","مبني بايه","مستخدم ايه","stack","لغه برمجه"],
+["مكونات","components","اجزاء","خدمات","services","معماريه","architecture","تقسيم"],
+["نتيجه","results","نتائج","مساهمه","contribution","انجاز","خلاصه","summary","لخص"],
+["مشكله","problem","صعوبه","تحدي","ليه عملتوه","فايده","benefit","حل","solution"],
+["ذكاء اصطناعي","ai","artificial intelligence","تعلم الي","machine learning","نموذج","model","llm"],
+["سلام","السلام عليكم","hello","هلو","هلا","اهلا","مرحبا","hi","hey"],
+["شكرا","thanks","thank you","تسلم","ممتاز","برافو"],
+["ازيك","عامل ايه","how are you","اخبارك","تمام"],
+["عاصمه","capital","مدينه","بلد","country"],
+["حساب","احسب","calculate","جمع","طرح","ضرب","قسمه","نتيجه الحساب"]
+);
+const _origAnswer=answer;
+function fixQ(q){let x=' '+q+' ';
+ const reps=[[/هلو|هالو|hello|hi\b/gi,' hello '],[/بروجكت|البروجكت/gi,' المشروع project '],[/كوجيتو ?ليرن|كوجيتو/gi,' CogitoLearn المشروع '],[/الافتار|الافاتار|افتار/gi,' الأفاتار avatar '],[/هولو ?جرام|هولوغرام/gi,' هولوجرام hologram '],[/فايل/gi,' ملف file '],[/ليكشر/gi,' محاضرة lecture '],[/كويز/gi,' اختبار quiz '],[/تييم/gi,' فريق team '],[/تولز/gi,' تقنيات tools '],[/كومبوننتس/gi,' مكونات components '],[/ريزالتس/gi,' نتائج results '],[/برابلم/gi,' مشكلة problem '],[/سوليوشن/gi,' حل solution '],[/ازيك|عامل ايه/gi,' كيف حالك '],[/بيعمل ايه|بيفيد بايه|لازمته ايه|ايه لازمه/gi,' ما فائدة المشروع وهدفه '],[/مين عمل|مين اشتغل|اصحابه مين/gi,' فريق المشروع أعضاء '],[/مبني بايه|مستخدمين ايه|بايه اتعمل/gi,' تقنيات أدوات المشروع '],[/متقسم ازاي|اجزاؤه ايه|جواه ايه/gi,' مكونات خدمات المشروع '],[/طلع بايه|وصلتوا لايه|انجازكم/gi,' نتائج مساهمة المشروع ']];
+ for(const [a,b] of reps)x=x.replace(a,b);return x.trim()}
+const KB=[
+[/هلو|hello|اهلا|مرحبا|هلا/i,'وعليكم السلام ورحمة الله وبركاته. أهلًا بك، اسألني أي سؤال بأي صياغة عن المشروع أو الملف أو أي موضوع عام.','Hello and welcome. Ask me anything, in any wording, about the project, your file, or any general topic.'],
+[/مشروع|project|cogitolearn/i,null,null],
+[/مذاكر|study|learn|تعلم/i,'المذاكرة القوية: افهم الفكرة بمثال، اسأل نفسك من غير ما تبص، اختبر نفسك، وراجع على فترات. مشروعنا يعمل كده من محاضرتك نفسها.','Strong studying: understand with an example, recall without looking, self-test, and review at intervals. Our project does this from your own lecture.'],
+[/ذكاء|ai\b|تعلم الي|machine learning/i,'الذكاء الاصطناعي أنظمة تتعلم من البيانات لتفهم وتتنبأ وتولد. في مشروعنا يفهم سؤالك بالمعنى ويجاوب من الملف مع المصدر.','AI learns from data to understand, predict and generate. In our project it understands your question by meaning and answers from the file with its source.'],
+[/برمج|كود|python|بايثون|programming/i,'البرمجة تقسيم المشكلة لخطوات دقيقة يكتبها الإنسان بلغة يفهمها الحاسوب، ثم اختبار كل خطوة. مشروعنا مبني أساسًا ببايثون.','Programming breaks a problem into precise steps a computer can run, then tests each step. Our project is mainly built with Python.'],
+[/انترنت|internet|شبك/i,'الإنترنت شبكة عالمية تصل الأجهزة لتبادل البيانات ببروتوكولات موحدة، والويب خدمة تعمل فوقها.','The internet is a global network connecting devices; the web is a service running on top of it.'],
+[/صحه|نوم|sleep|health|رياض/i,'النوم الكافي والحركة اليومية وشرب الماء يحسنوا الذاكرة والتركيز والمزاج، وده أساس أي مذاكرة ناجحة.','Enough sleep, daily movement and water improve memory, focus and mood — the base of successful studying.'],
+[/اقتصاد|فلوس|مال|تسويق|business|money/i,'أي مشروع ناجح يبدأ بمشكلة حقيقية، حل واضح، عميل محدد، وسعر مقابل قيمة مفهومة، ثم اختبار صغير قبل التوسع.','A successful business starts with a real problem, a clear solution, a defined customer, and a small test before scaling.'],
+[/تاريخ|history|حضار/i,'التاريخ يفهم بترتيب الأحداث وأسبابها ونتائجها، وربط كل حدث بما قبله وبعده بدل حفظ التواريخ فقط.','History is understood through causes, sequence and consequences, not memorizing dates alone.'],
+[/جغراف|عاصمه|capital|بلد|country/i,'اسألني عن بلد محددة وأقول عاصمتها ومعلومة سريعة عنها، أو ارفع ملف جغرافيا وأجاوب منه مع المصدر.','Ask about a specific country for its capital and a quick fact, or upload a geography file and I will answer from it.'],
+[/فيزياء|جاذبي|gravity|طاقه|energy/i,'الفيزياء تشرح حركة الأشياء والطاقة والقوى. الجاذبية مثلًا تجذب الأجسام لبعضها وسبب سقوط الأشياء وبقاء القمر حول الأرض.','Physics explains motion, energy and forces. Gravity attracts objects and keeps the Moon around Earth.'],
+[/كيمياء|chemistry|ذره|atom/i,'الكيمياء تدرس المادة وتركيبها وتفاعلاتها: الذرات ترتبط لتكون جزيئات، والتفاعل يعيد ترتيبها لمواد جديدة.','Chemistry studies matter and reactions: atoms bond into molecules and reactions rearrange them.'],
+[/احياء|خليه|cell|biology|نبات|plant/i,'الأحياء تدرس الكائنات الحية. الخلية وحدة البناء، الميتوكوندريا تنتج الطاقة، والريبوسوم يصنع البروتين، والنبات يصنع غذاءه بالتمثيل الضوئي.','Biology studies living things. The cell is the building unit; mitochondria make energy and ribosomes make protein.'],
+[/رياضيات|math|حساب|معادل/i,'الرياضيات لغة الأنماط والعلاقات. ابعت أي عملية حسابية وأحسبها، أو اسأل عن مفهوم وأشرحه بمثال.','Mathematics is the language of patterns. Send any calculation or ask about a concept for an example.'],
+[/لغه|نحو|grammar|english|انجليزي/i,'تعلم اللغة ينجح بالاستماع والتكرار واستخدام كلمات جديدة في جمل من حياتك، مش الحفظ وحده. أقدر أتكلم معاك عربي وإنجليزي.','Language learning works through listening, repetition and using new words in your own sentences. I can speak Arabic and English with you.'],
+[/نصيح|advice|رايك|اعمل ايه/i,'ابدأ بأصغر خطوة واضحة، اختبرها بسرعة، وبعدين كبر اللي نجح. قولي الموضوع وأرتب لك خطة عملية.','Start with the smallest clear step, test it quickly, then scale what works. Tell me the topic for a practical plan.']
+];
+answer=function(q){q=(q||'').trim();if(!q)return'اسأل سؤالًا أولًا.';
+ const en=/[a-z]/i.test(q)&&!/[\u0600-\u06ff]/.test(q);
+ const fq=fixQ(q);
+ if(/هلو|هالو|اهلا|مرحبا/.test(q))return 'وعليكم السلام ورحمة الله وبركاته. أهلًا بك، اسألني أي سؤال بأي صياغة عن المشروع أو الملف أو أي موضوع عام.';
+ if(/طلعتوا بايه|وصلتوا لايه|نتائج|results|مساهمه|contribution|انجاز/.test(fq)){let b=project.find(x=>/نتيج|مساهم|خلاصه|اثر/.test(norm(x[0])));if(b)return b[0]+'\nالمصدر: المشروع'}
+ if(en&&/this thing|this project|for students|what does it do|benefit/.test(fq))return 'CogitoLearn helps students upload a lecture, ask questions by meaning, get sourced answers, take adaptive quizzes, review at the right time, and interact with a speaking avatar and hologram.\nSource: project';
+ if(/سما|سماء|sky/.test(fq))return en?'The sky is blue because air scatters sunlight, and blue scatters most.':'السماء زرقاء لأن الهواء يشتت ضوء الشمس، واللون الأزرق يتشتت أكثر من بقية الألوان فيصل لعينك من كل اتجاه.';
+ if(en&&/divided|parts|inside|components|services/.test(fq))return 'The project has five services: file intake and extraction, memory and knowledge graph, question routing and verification, adaptive learning and quizzes, and interface with avatar and hologram.\nSource: project';
+ let cm=fq.replace(/في/g,'*').replace(/×/g,'*').replace(/÷/g,'/').match(/-?\d+(?:\.\d+)?(?:\s*[+\-*/()]\s*-?\d+(?:\.\d+)?)+/);
+ if(cm&&/احسب|calculate|كم|نتيجه|في/.test(fq)){try{let v=Function('return('+cm[0]+')')();if(isFinite(v))return (en?'The result is ':'النتيجة: ')+v}catch(e){}}
+ if(/طلعتوا بايه|نتائج|results|مساهمه|contribution/.test(fq))return en?'Our main contribution is a working smart learning assistant that accepts lecture files, answers by meaning with sources, adapts quizzes and review, and speaks as an avatar and hologram. Learning impact on real students has not been measured yet.\nSource: project':'مساهمتنا الأساسية مساعد تعلم ذكي يقبل ملفات المحاضرات، يجاوب بالمعنى مع المصدر، يكيف الاختبارات والمراجعة، ويتكلم كأفاتار وهولوجرام. أثر التعلم على طلاب حقيقيين لسه ما اتقاسش.\nالمصدر: المشروع';
+ let a=_origAnswer(fq);
+ const weak=/قولي الجزء بالضبط|Tell me the exact part|لا أملك مصدر|معنديش معلومات|لا توجد معلومات كافية/.test(a||'');
+ if(a&&!weak)return a;
+ // file first, lower threshold, any wording
+ if(typeof chunks!=='undefined'&&chunks.length){let b=best(fq,chunks,.12)||bestRaw(fq,chunks);if(b)return b+'\nالمصدر: '+(sourceName||'الملف')}
+ // project semantic
+ if(/مشروع|project|cogitolearn|افاتار|avatar|هولوجرام|hologram|فريق|team|تقنيات|tools|مكونات|components|نتائج|results|مشكله|problem|حل|solution/i.test(fq)){
+   let b=best(fq,project,.18)||bestRaw(fq,project);if(b)return b[0]+'\nالمصدر: '+b[1]}
+ for(const [re,ar,eng] of KB){if(re.test(fq)&&ar)return (en?eng:ar)+'\n'+(en?'Source: general knowledge':'المصدر: معرفة عامة')}
+ let b=best(fq,project,.15);if(b)return b[0]+'\nالمصدر: '+b[1];
+ return a||(en?'Ask me in any wording and I will explain it step by step.':'اسألني بأي صياغة وأشرح لك خطوة خطوة.')};
 </script></body></html>
