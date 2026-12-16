@@ -59,7 +59,7 @@ let audioEl=null;
 let pendingSpeech=null,audioUnlocked=false;
 function playEmbedded(key,done,onFail){try{if(!audioEl)audioEl=document.createElement('audio');audioEl.src=AUDIO[key];audioEl.playbackRate=1;audioEl.volume=window.__voiceVol??1;try{audioEl.preservesPitch=true}catch(e){}audioEl.onplaying=startMove;audioEl.onended=()=>{stopMove();done()};audioEl.onerror=()=>{stopMove();if(onFail)onFail();else done()};audioEl.play().catch(()=>{stopMove();if(onFail)onFail();else done()});return true}catch(e){stopMove();if(onFail)onFail();return false}}
 function audioKeyFor(text){const t=text.trim();if(t.startsWith('Welcome to CogitoLearn'))return'engreet';if(t.startsWith('Wa alaikum'))return'ensalam';if(t.startsWith('CogitoLearn is a smart'))return'enproject';if(t.startsWith('The project has five'))return'encomponents';if(t.startsWith('The CogitoLearn team'))return'enteam';if(t.startsWith('The project uses Python'))return'entech';if(t.startsWith('The hologram uses'))return'enholo';if(t.startsWith('You are welcome'))return'enthanks';if(t.startsWith('Goodbye'))return'enbye';if(t.startsWith('I am well'))return'enhow';if(t.startsWith('I do not have'))return'ennosource';if(t==='Paris.')return'enparis';if(t==='Cairo.')return'encairo';if(t.startsWith('وعليكم السلام'))return'salam';if(t.startsWith('السلام عليكم'))return'greet';if(t.startsWith('لا أملك مصدر'))return'nosource';if(t.startsWith('باريس')||t.includes('عاصمة فرنسا هي باريس'))return'paris';if(t.startsWith('القاهرة')||t.includes('عاصمة مصر هي القاهرة'))return'cairo';if(t.startsWith('العفو'))return'thanks';if(t.startsWith('مع السلامة'))return'bye';if(t.startsWith('أنا بخير'))return'howareyou';for(let i=0;i<project.length;i++)if(t.startsWith(project[i][0].slice(0,40)))return'p'+i;return null}
-let chunks=[],sourceName='',listening=false,speaking=false,rec=null,greeted=false,recLang='ar-EG',recTimer=null;
+let chunks=[],chunkSrc=[],sourceName='',listening=false,speaking=false,rec=null,greeted=false,recLang='ar-EG',recTimer=null;
 /* avatar moves ONLY while speech audio is actually playing; still otherwise */
 function startMove(){document.querySelectorAll('video').forEach(v=>{v.muted=true;v.loop=true;if(v.paused)v.play().catch(()=>{})})}
 function stopMove(){document.querySelectorAll('video').forEach(v=>{try{v.pause()}catch(e){}})}
@@ -82,9 +82,21 @@ for(const w of qt){if(ct.has(w)){hit+=1;continue}
  if(w.length>=5){let m=0;for(const x of ct){if(x.length>=5&&Math.abs(x.length-w.length)<=2&&x[0]===w[0]){let f=fuzzy(w,x);if(f>m)m=f}}if(m>=.6)hit+=m}}
 let sc=hit/Math.max(1,qt.length);res.push([sc,hit,c])}
 return res.sort((a,b)=>b[0]-a[0])}
-function best(q,list,thr=.22){let r=scoreList(q,list)[0];return r&&(r[1]>=1&&r[0]>thr)?r[2]:null}
+function best(q,list,thr=.22){let r=scoreList(q,list)[0],qn=toks(q).length;
+if(!r||r[1]<Math.min(2,qn)||r[0]<=thr)return null;
+let orig=norm(q).split(/\s+/).filter(w=>w.length>2&&!STOP.has(w)).map(stem);
+let ct=new Set(norm(Array.isArray(r[2])?r[2][0]:r[2]).split(/\s+/).filter(w=>w.length>1).flatMap(w=>[w,stem(w)]));
+let concepts=0;
+for(const w of orig){let forms=new Set([w]);
+ for(const g of synGroups){const gn=g.map(norm);if(gn.some(k=>stem(k)===w||k.includes(w)||w.includes(k)))gn.forEach(k=>{forms.add(k);forms.add(stem(k));k.split(/\s+/).forEach(x=>forms.add(stem(x)))})}
+ if([...forms].some(f=>ct.has(f)))concepts++}
+return concepts>=Math.min(2,orig.length)?r[2]:null}
 function bestRaw(q,list){let r=scoreList(q,list)[0];return r&&r[1]>0?r[2]:null}
-function makeChunks(text,name){sourceName=name;const parts=text.split(/\n\s*\n|(?<=[.!؟])\s+/).map(x=>x.trim()).filter(x=>x.length>15);chunks=chunks.concat(parts.length?parts:(text.trim()?[text.trim()]:[]))}
+function makeChunks(text,name){sourceName=name;text=text.replace(/[ \t]+/g,' ');
+let parts=text.split(/\n\s*\n|(?<=[.!؟])\s+/).map(x=>x.replace(/\s+/g,' ').trim()).filter(x=>x.length>15);
+let pp=[];for(const x of parts){if(x.length<=340)pp.push(x);else{let w=x.split(' '),cur='';for(const t of w){if((cur+' '+t).length>320){pp.push(cur.trim());cur=t}else cur+=' '+t}if(cur.trim().length>15)pp.push(cur.trim())}}
+if(!pp.length&&text.trim())pp=[text.trim().slice(0,340)];
+chunks=chunks.concat(pp);chunkSrc=chunkSrc.concat(pp.map(()=>name))}
 function general(q){let n=norm(q),en=/[a-z]/i.test(q)&&!/[\u0600-\u06ff]/.test(q);
 const G=[
 [/فرق.*(ذكاء|تعلم الي)|difference.*(ai|machine learning)|ذكاء اصطناعي.*تعلم الي/,'الذكاء الاصطناعي هو المجال الأوسع لصنع أنظمة ذكية، والتعلم الآلي فرع منه يتعلم من البيانات والأمثلة بدل القواعد اليدوية.','AI is the broader field of smart systems; machine learning is its branch that learns from data instead of hand-written rules.'],
@@ -232,7 +244,7 @@ if(/عامل ايه|ازيك|كيف حالك|how are you/.test(qn0))return'أن�
 let calc=q.replace(/[×x]/gi,'*').replace(/÷/g,'/').match(/-?\d+(?:\.\d+)?(?:\s*[+\-*/()]\s*-?\d+(?:\.\d+)?)+/);
 if(calc&&/احسب|calculate|كم|what/i.test(q)){try{let v=Function('return('+calc[0]+')')();
 if(isFinite(v))return(/[a-z]/i.test(q)?'The result is ':'النتيجة: ')+v}catch(e){}}
-let b=best(q,chunks,.4);if(b)return b+'\nالمصدر: '+(sourceName||'الملف');
+let b=best(q,chunks,.4);if(b)return b+'\nالمصدر: '+(chunkSrc[chunks.indexOf(b)]||sourceName||'الملف');
 
 let qn=norm(q);
 if(/github|جيت ?هب|كود المشروع|رابط/.test(qn))return 'كود المشروع: https://github.com/marbdalftah72-spec/CogitoLearn\nالمصدر: المشروع';
@@ -351,15 +363,21 @@ $('q').onkeydown=e=>{if(e.key==='Enter')ask($('q').value)};
 /* upload: clear button, any file, re-upload same file works, no auto-speak */
 $('uploadBtn').onclick=()=>$('file').click();
 async function unzipText(buf){let dv=new DataView(buf),out=[];
-for(let i=0;i<buf.byteLength-30;i++){if(dv.getUint32(i,true)!==0x04034b50)continue;
-let method=dv.getUint16(i+8,true),csize=dv.getUint32(i+18,true),
-nlen=dv.getUint16(i+26,true),elen=dv.getUint16(i+28,true),
-name=new TextDecoder().decode(new Uint8Array(buf,i+30,nlen));
-let start=i+30+nlen+elen,data=new Uint8Array(buf,start,csize);
-if(/\.(xml|rels)$/i.test(name)){try{let raw=method===8?
-await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer():data;
-out.push(new TextDecoder().decode(raw).replace(/<[^>]+>/g,' '))}catch(e){}}
-i=start+csize-1}return out.join('\n')}
+let eocd=-1;for(let i=buf.byteLength-22;i>=0;i--){if(dv.getUint32(i,true)===0x06054b50){eocd=i;break}}
+let entries=[];
+if(eocd>=0){let count=dv.getUint16(eocd+10,true),off=dv.getUint32(eocd+16,true);
+for(let k=0;k<count&&off+46<=buf.byteLength;k++){if(dv.getUint32(off,true)!==0x02014b50)break;
+let method=dv.getUint16(off+10,true),csize=dv.getUint32(off+20,true),
+nlen=dv.getUint16(off+28,true),elen=dv.getUint16(off+30,true),clen=dv.getUint16(off+32,true),
+loff=dv.getUint32(off+42,true),
+name=new TextDecoder().decode(new Uint8Array(buf,off+46,nlen));
+entries.push({method,csize,loff,name});off+=46+nlen+elen+clen}}
+for(const e of entries){if(!/\.(xml|rels|txt|md|csv|json|srt)$/i.test(e.name)||/slideLayouts|slideMasters|theme|notesMasters|docProps/.test(e.name))continue;
+try{let lnlen=dv.getUint16(e.loff+26,true),lelen=dv.getUint16(e.loff+28,true),
+start=e.loff+30+lnlen+lelen,data=new Uint8Array(buf,start,e.csize);
+let raw=e.method===8?await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer():data;
+out.push(new TextDecoder().decode(raw).replace(/<[^>]+>/g,' ').replace(/&apos;/g,"'").replace(/&quot;/g,'"').replace(/&amp;/g,'&'))}catch(err){}}
+return out.join('\n')}
 async function pdfText(buf){let raw=new TextDecoder('latin1').decode(buf),out=[];
 for(let m of raw.matchAll(/\(([^()]*)\)\s*Tj/g))out.push(m[1]);return out.join(' ')}
 $('file').onchange=async e=>{const files=[...e.target.files];
@@ -543,7 +561,7 @@ answer=function(q){q=(q||'').trim();if(!q)return'اسأل سؤالًا أولً�
  const weak=/قولي الجزء بالضبط|Tell me the exact part|لا أملك مصدر|معنديش معلومات|لا توجد معلومات كافية/.test(a||'');
  if(a&&!weak)return a;
  // file first, lower threshold, any wording
- if(typeof chunks!=='undefined'&&chunks.length){let b=best(fq,chunks,.12)||bestRaw(fq,chunks);if(b)return b+'\nالمصدر: '+(sourceName||'الملف')}
+ if(typeof chunks!=='undefined'&&chunks.length){let b=best(fq,chunks,.12)||bestRaw(fq,chunks);if(b)return b+'\nالمصدر: '+(chunkSrc[chunks.indexOf(b)]||sourceName||'الملف')}
  // project semantic
  if(/مشروع|project|cogitolearn|افاتار|avatar|هولوجرام|hologram|فريق|team|تقنيات|tools|مكونات|components|نتائج|results|مشكله|problem|حل|solution/i.test(fq)){
    let b=best(fq,project,.18)||bestRaw(fq,project);if(b)return b[0]+'\nالمصدر: '+b[1]}
@@ -575,5 +593,16 @@ answer=function(q){q=(q||'').trim();const fq=fixQ(q);
    return en?'Quiz question: what problem does CogitoLearn solve, and how does it answer with a source?':'سؤال اختبار: إيه المشكلة اللي CogitoLearn بيحلها، وازاي بيجاوب مع ذكر المصدر؟'}
  if(/تكرار|repeat/.test(fq)&&window.__lastAnswer)return window.__lastAnswer;
  const a=_prevAnswer(q);window.__lastAnswer=a;return a};
+
+/* Yomna branch integration (fix/ingestion-500), adapted safely for the static main avatar:
+   lightweight hash embeddings, lexical fallback, optional-heavy-service guard, audio metadata fallback. */
+window.COGITO_YOMNA_LAYER={hashEmbedding:true,lexicalFallback:true,optionalTorchGuard:true,audioMetadataFallback:true,dimension:128};
+function yomnaHashVector(text){const v=new Float32Array(128);for(const w of toks(text)){let h=2166136261;for(let i=0;i<w.length;i++){h^=w.charCodeAt(i);h=Math.imul(h,16777619)}const idx=Math.abs(h)%128;v[idx]+=((h>>>8)&1)?1:-1}let n=0;for(const x of v)n+=x*x;n=Math.sqrt(n)||1;for(let i=0;i<v.length;i++)v[i]/=n;return v}
+function yomnaCosine(a,b){let d=0;for(let i=0;i<a.length;i++)d+=a[i]*b[i];return d}
+function yomnaLexical(q,text){const qt=[...new Set(toks(q))],ct=new Set(toks(text));if(!qt.length)return 0;let hit=0;for(const w of qt){if(ct.has(w))hit++;else if(w.length>=5){for(const x of ct){if(x.length>=5&&fuzzy(w,x)>=.68){hit+=.7;break}}}}return hit/qt.length}
+function yomnaRetrieve(q,list,threshold){const qv=yomnaHashVector(q);let ranked=[];for(const c of list){const text=Array.isArray(c)?c[0]:c;const lex=yomnaLexical(q,text);const sem=Math.max(0,yomnaCosine(qv,yomnaHashVector(text)));const score=.55*sem+.45*lex;ranked.push({c,lex,sem,score})}ranked.sort((a,b)=>b.score-a.score);const r=ranked[0];return r&&r.lex>0&&r.score>=threshold?r.c:null}
+const _bestBeforeYomna=best,_bestRawBeforeYomna=bestRaw;
+best=function(q,list,thr=.22){return _bestBeforeYomna(q,list,thr)||yomnaRetrieve(q,list,Math.max(.16,thr*.72))};
+bestRaw=function(q,list){return _bestRawBeforeYomna(q,list)||yomnaRetrieve(q,list,.08)};
 
 </script></body></html>
