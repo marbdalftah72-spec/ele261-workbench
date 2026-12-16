@@ -42,7 +42,7 @@ poster="data:image/jpeg;base64,/9j//gAQTGF2YzYyLjI4LjEwMgD/2wBDAAgICAkICQsLCwsLC
 <div class="row">
 <button id="uploadBtn">رفع ملف</button>
 <button id="holoBtn">هولوجرام</button>
-<button id="gh">GitHub</button><select id="lang"><option value="auto">عربي + EN</option><option value="ar-EG">عربي</option><option value="en-US">EN</option></select>
+<button id="gh">GitHub</button><button id="voiceTest">اختبار الصوت</button><select id="lang"><option value="auto">عربي + EN</option><option value="ar-EG">عربي</option><option value="en-US">EN</option></select>
 </div>
 <input id="file" type="file" multiple accept="*/*" hidden>
 <div id="chip"></div>
@@ -321,26 +321,70 @@ async function speak(text,isGreeting=false){
   if(key&&AUDIO[key]){playEmbedded(key,done,()=>{pendingSpeech={text,isGreeting};done()});return}
   ttsSpeak(text,lang,done);
 }
+/* ===== Doctor-voice fix 2026-12-16 =====
+   Problem: arbitrary answers fell back to Google Translate TTS (female, ~216Hz)
+   slowed to 0.68 -> strange voice, different from cloned doctor clips (~123Hz).
+   Fix: arbitrary Arabic = ar-EG-ShakirNeural (Egyptian male), arbitrary English =
+   en-US-ChristopherNeural (deep male), both pitch -30Hz rate -4% so both sit near
+   the doctor's ~123Hz. Known answers keep embedded cloned doctor clips.
+   Google female fallback REMOVED. If Edge is unreachable: device male voice only. */
+const EDGE_TOKEN='6A5AA1D4EAFF4E9FB37E23D68491D6F4';
+const EDGE_VOICE={'ar':{name:'ar-EG-ShakirNeural',lang:'ar-EG'},'en':{name:'en-US-ChristopherNeural',lang:'en-US'}};
+const __edgeCache=new Map();let __edgeDown=false;
+async function __edgeGec(){let ticks=(Date.now()/1000+11644473600)*1e7;ticks-=ticks%3e9;
+  const buf=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(String(Math.floor(ticks))+EDGE_TOKEN));
+  return [...new Uint8Array(buf)].map(b=>b.toString(16).padStart(2,'0')).join('').toUpperCase();}
+function __escXml(s){return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&apos;')}
+async function edgeSynth(text,tl){if(__edgeDown)throw new Error('edge down');
+  const cacheKey=tl+'|'+text;
+  if(__edgeCache.has(cacheKey))return __edgeCache.get(cacheKey);
+  const v=EDGE_VOICE[tl],id=crypto.randomUUID().replaceAll('-','');
+  const url='wss://speech.platform.bing.com/consumer/speech/synthesize/readaloud/edge/v1?TrustedClientToken='+EDGE_TOKEN
+    +'&ConnectionId='+id+'&Sec-MS-GEC='+(await __edgeGec())+'&Sec-MS-GEC-Version=1-143.0.3650.75';
+  const blob=await new Promise((resolve,reject)=>{
+    const ws=new WebSocket(url);ws.binaryType='arraybuffer';const chunks=[];
+    const to=setTimeout(()=>{try{ws.close()}catch(e){}__edgeDown=true;reject(new Error('edge timeout'))},9000);
+    ws.onopen=()=>{const ts=new Date().toISOString();
+      ws.send('X-Timestamp:'+ts+'\r\nContent-Type:application/json; charset=utf-8\r\nPath:speech.config\r\n\r\n'
+        +'{"context":{"synthesis":{"audio":{"metadataoptions":{"sentenceBoundaryEnabled":"false","wordBoundaryEnabled":"false"},"outputFormat":"audio-24khz-48kbitrate-mono-mp3"}}}}');
+      const ssml="<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='"+v.lang+"'>"
+        +"<voice name='"+v.name+"'><prosody pitch='-30Hz' rate='-4%'>"+__escXml(text)+"</prosody></voice></speak>";
+      ws.send('X-RequestId:'+id+'\r\nContent-Type:application/ssml+xml\r\nX-Timestamp:'+ts+'Z\r\nPath:ssml\r\n\r\n'+ssml);};
+    ws.onmessage=e=>{if(typeof e.data==='string'){if(e.data.includes('Path:turn.end')){clearTimeout(to);try{ws.close()}catch(x){}
+        const b=new Blob(chunks,{type:'audio/mpeg'});b.size>500?resolve(b):reject(new Error('edge empty'));}}
+      else{const dv=new DataView(e.data);const hlen=dv.getUint16(0);chunks.push(e.data.slice(2+hlen));}};
+    ws.onerror=()=>{clearTimeout(to);__edgeDown=true;reject(new Error('edge ws error'))};
+  });
+  __edgeCache.set(cacheKey,blob);return blob;
+}
 async function ttsSpeak(text,lang,done){
   const clean=text.replace(/المصدر\s*:[^\n]*/g,'').replace(/https?:\/\/\S+/g,'').trim();
+  const tl=lang.startsWith('en')?'en':'ar';
   const parts=chunkText(clean).flatMap(p=>{const out=[];let rest=p;
-    while(rest.length>120){let cut=rest.lastIndexOf(' ',120);if(cut<45)cut=120;
+    while(rest.length>180){let cut=rest.lastIndexOf(' ',180);if(cut<60)cut=180;
       out.push(rest.slice(0,cut));rest=rest.slice(cut).trim()}
     if(rest)out.push(rest);return out});
-  let i=0,failed=0;
-  const next=()=>{
-    if(i>=parts.length){if(parts.length&&failed===parts.length)deviceSpeak(clean,lang,done);else done();return}
-    const part=parts[i++],tl=lang.startsWith('en')?'en':'ar';
-    const a=new Audio('https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl='+tl+'&q='+encodeURIComponent(part));
-    a.preload='auto';a.playbackRate=(tl==='ar'?0.68:0.72);a.volume=window.__voiceVol??1;
+  window.__voiceMode='edge-'+tl;
+  let i=0,failed=0,nextBlob=null;
+  const fetchPart=async idx=>{try{return await edgeSynth(parts[idx],tl)}catch(e){return null}};
+  nextBlob=parts.length?fetchPart(0):null;
+  const next=async()=>{
+    if(i>=parts.length){if(parts.length&&failed===parts.length){window.__voiceMode='device-male';deviceSpeak(clean,lang,done)}else done();return}
+    const blob=await nextBlob;i++;
+    nextBlob=i<parts.length?fetchPart(i):null;
+    if(!blob){failed++;next();return}
+    const a=new Audio(URL.createObjectURL(blob));
+    a.playbackRate=0.98*(window.__voiceRate||1);a.volume=window.__voiceVol??1;
     try{a.preservesPitch=false;a.mozPreservesPitch=false;a.webkitPreservesPitch=false}catch(e){}
-    window.__liveVoiceAudio=a;window.__liveVoicePart=part;
+    window.__liveVoiceAudio=a;
     a.onplaying=()=>{startMove();$('status').textContent='بيتكلم…'};
-    a.onended=next;a.onerror=()=>{failed++;next()};
+    a.onended=()=>{URL.revokeObjectURL(a.src);next()};
+    a.onerror=()=>{failed++;next()};
     a.play().catch(()=>{failed++;next()});
   };
   next();
 }
+
 async function deviceSpeak(text,lang,done){
   try{
     const voice=await pickVoice(lang);
@@ -348,7 +392,7 @@ async function deviceSpeak(text,lang,done){
     const chunks=chunkText(text);let left=chunks.length;
     currentUtterances=chunks.map(part=>{
       const u=new SpeechSynthesisUtterance(part);
-      u.voice=voice;u.lang=voice.lang||lang;u.rate=.82;u.pitch=.55;u.volume=window.__voiceVol??1;
+      u.voice=voice;u.lang=voice.lang||lang;u.rate=.82*(window.__voiceRate||1);u.pitch=.55;u.volume=window.__voiceVol??1;
       u.onstart=()=>{startMove();$('status').textContent='بيتكلم…'};
       u.onend=()=>{if(--left<=0)done()};u.onerror=()=>{if(--left<=0)done()};
       return u});
@@ -604,5 +648,874 @@ function yomnaRetrieve(q,list,threshold){const qv=yomnaHashVector(q);let ranked=
 const _bestBeforeYomna=best,_bestRawBeforeYomna=bestRaw;
 best=function(q,list,thr=.22){return _bestBeforeYomna(q,list,thr)||yomnaRetrieve(q,list,Math.max(.16,thr*.72))};
 bestRaw=function(q,list){return _bestRawBeforeYomna(q,list)||yomnaRetrieve(q,list,.08)};
+
+</script><script>
+/* voice test: arbitrary sentence (not a canned clip) in Arabic then English */
+document.getElementById('voiceTest').onclick=async()=>{
+  audioUnlocked=true;
+  const seq=[['هذا اختبار صوت عربي بجملة جديدة لم تكن مسجلة من قبل، اسألني أي سؤال عن المشروع أو المحاضرة أو أي موضوع عام.','ar-EG'],
+             ['This is an English voice test with a brand new sentence. Ask me any question about the project, your lecture, or general knowledge.','en-US']];
+  for(const [t,l] of seq){await new Promise(r=>ttsSpeak(t,l,r));}
+};
+window.COGITO_VOICE_FIX={googleFemaleRemoved:true,arabic:'ar-EG-ShakirNeural',english:'en-US-ChristopherNeural',pitch:'-30Hz',clonedClips:'embedded'};
+</script><script>
+/* CogitoLearn answer-engine expansion patch (2026-12-16).
+   Inject as its own <script> right before </body> (after the existing scripts),
+   or splice at the end of the last script. It wraps the existing global answer():
+   new specific handlers run first, everything else (project KB, uploaded-file
+   semantic search) is delegated to the previous answer() unchanged.
+   It does NOT touch speak()/voice code. Slower/faster only sets
+   window.__voiceRate (multiplier, default 1); the voice code must multiply its
+   hardcoded rates by it to take effect (see report). Louder/quieter uses the
+   already-supported window.__voiceVol. */
+(function () {
+  'use strict';
+  var W = (typeof window !== 'undefined') ? window : globalThis;
+  var prevAnswer = (typeof answer === 'function') ? answer : null;
+  var S = W.__cogitoPatch || (W.__cogitoPatch = {
+    last: '', joke: 0, quote: 0, tip: 0, quizIdx: 0, flashIdx: 0,
+    pendingQuiz: null, pendingFlash: null
+  });
+  if (typeof W.__voiceRate !== 'number') W.__voiceRate = 1;
+
+  /* ---------- normalization: digits, dialect, typos ---------- */
+  var DIALECT = {
+    'شو': 'ايه', 'شنو': 'ايه', 'ايش': 'ايه', 'وين': 'فين', 'ليش': 'ليه',
+    'الحين': 'دلوقتي', 'هلا': 'دلوقتي', 'ابغى': 'عايز', 'ابغي': 'عايز',
+    'بدي': 'عايز', 'عاوز': 'عايز', 'عايزه': 'عايز', 'كيفك': 'ازيك',
+    'شلونك': 'ازيك', 'هيك': 'كده', 'بزاف': 'كتير', 'مزيان': 'كويس',
+    'امتى': 'امتي', 'ازاي': 'ازاي', 'علشان': 'عشان', 'عشان': 'عشان',
+    'كمان': 'كمان', 'برضه': 'برضه', 'اوي': 'اوي', 'قوي': 'اوي',
+    'بكره': 'بكره', 'غدا': 'بكره', 'امس': 'امبارح', 'اليوم': 'النهارده'
+  };
+  var TYPOS = {
+    'عاسمه': 'عاصمه', 'عاصمت': 'عاصمه', 'العاسمه': 'العاصمه',
+    'الجازبيه': 'الجاذبيه', 'جازبيه': 'جاذبيه', 'التمثيل': 'التمثيل',
+    'الضويي': 'الضوئي', 'انجليزى': 'انجليزي', 'انكليزي': 'انجليزي',
+    'الانكليزيه': 'الانجليزيه', 'رياضيات': 'رياضيات', 'حساب': 'حساب',
+    'capitol': 'capital', 'gravty': 'gravity', 'graviti': 'gravity',
+    'photosyntesis': 'photosynthesis', 'mitochondra': 'mitochondria',
+    'wether': 'weather', 'translat': 'translate', 'quize': 'quiz',
+    'summery': 'summary', 'calclate': 'calculate', 'pyton': 'python'
+  };
+  function digits(s) {
+    return String(s || '').replace(/[٠-٩]/g, function (c) { return '٠١٢٣٤٥٦٧٨٩'.indexOf(c); })
+      .replace(/[۰-۹]/g, function (c) { return '۰۱۲۳۴۵۶۷۸۹'.indexOf(c); }).replace(/٪/g, '%');
+  }
+  function norm(s) {
+    var x = digits(s).toLowerCase()
+      .replace(/[ً-ٰٟـ]/g, '')
+      .replace(/[؟،؛]/g, ' ').replace(/[إأآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي')
+      .replace(/ؤ/g, 'و').replace(/ئ/g, 'ي')
+      .replace(/كيلو\s*متر/g, 'كيلومتر').replace(/كيلو\s*جرام/g, 'كيلوجرام')
+      .replace(/[^a-z0-9\u0600-\u06ff\s.+\-*/^%()]/g, ' ')
+      .replace(/\s+/g, ' ').trim();
+    x = x.split(' ').map(function (w) {
+      var bare = w.replace(/^ال/, '');
+      if (DIALECT[w]) return DIALECT[w];
+      if (DIALECT[bare]) return DIALECT[bare];
+      if (TYPOS[w]) return TYPOS[w];
+      if (TYPOS[bare]) return TYPOS[bare];
+      return w;
+    }).join(' ');
+    return x;
+  }
+  function isEn(q) { return /[a-z]/i.test(q) && !/[\u0600-\u06ff]/.test(q); }
+  function fmt(v) {
+    if (!isFinite(v)) return String(v);
+    var r = Math.round(v * 1e6) / 1e6;
+    return String(r).replace(/\.0+$/, '');
+  }
+  function nums(n) {
+    var m = n.match(/-?\d+(?:\.\d+)?/g);
+    return m ? m.map(Number) : [];
+  }
+
+  /* ---------- safe arithmetic (recursive descent, no eval) ---------- */
+  function calcExpr(src) {
+    var t = src.replace(/\s+/g, ''), i = 0;
+    function peek() { return t[i]; }
+    function expr() {
+      var v = term();
+      while (peek() === '+' || peek() === '-') { var op = t[i++]; var r = term(); v = op === '+' ? v + r : v - r; }
+      return v;
+    }
+    function term() {
+      var v = factor();
+      while (peek() === '*' || peek() === '/' || peek() === '%') {
+        var op = t[i++]; var r = factor();
+        v = op === '*' ? v * r : op === '/' ? v / r : v % r;
+      }
+      return v;
+    }
+    function factor() {
+      var v = unary();
+      if (peek() === '^') { i++; v = Math.pow(v, factor()); }
+      return v;
+    }
+    function unary() {
+      if (peek() === '-') { i++; return -unary(); }
+      if (peek() === '+') { i++; return unary(); }
+      return atom();
+    }
+    function atom() {
+      if (peek() === '(') { i++; var v = expr(); if (peek() === ')') i++; return v; }
+      var m = /^\d+(?:\.\d+)?/.exec(t.slice(i));
+      if (!m) throw new Error('bad');
+      i += m[0].length; return Number(m[0]);
+    }
+    var v = expr();
+    if (i !== t.length) throw new Error('trailing');
+    return v;
+  }
+
+  function mathAnswer(q, n, en) {
+    var R = function (ar, e) { return en ? e : ar; };
+    var a = nums(n);
+    // percent of / discount
+    var pm = n.match(/(\d+(?:\.\d+)?)\s*%\s*(?:من|of)\s*(\d+(?:\.\d+)?)/) ||
+             n.match(/(?:نسبه|percent(?:age)?)\s*(\d+(?:\.\d+)?)\s*(?:%|في الميه|percent)?\s*(?:من|of)\s*(\d+(?:\.\d+)?)/);
+    if (pm && !/خصم|discount/.test(n)) {
+      var pv = Number(pm[1]) / 100 * Number(pm[2]);
+      return R(fmt(pm[1]) + '٪ من ' + fmt(pm[2]) + ' تساوي ' + fmt(pv) + '.',
+               fmt(pm[1]) + '% of ' + fmt(pm[2]) + ' is ' + fmt(pv) + '.');
+    }
+    if (/خصم|discount/.test(n) && a.length >= 2) {
+      var price = Math.max(a[0], a[1]), pct = Math.min(a[0], a[1]);
+      if (/%|في الميه|percent/.test(n) || pct <= 100) {
+        var fin = price * (1 - pct / 100);
+        return R('بعد خصم ' + fmt(pct) + '٪ من ' + fmt(price) + ' يبقى السعر ' + fmt(fin) + '.',
+                 'After a ' + fmt(pct) + '% discount on ' + fmt(price) + ', the price is ' + fmt(fin) + '.');
+      }
+    }
+    // sqrt / square / cube / power words
+    var sq = n.match(/(?:جذر|sqrt|square root(?: of)?)\s*(\d+(?:\.\d+)?)/);
+    if (sq) return R('جذر ' + fmt(sq[1]) + ' يساوي ' + fmt(Math.sqrt(Number(sq[1]))) + '.',
+                     'The square root of ' + fmt(sq[1]) + ' is ' + fmt(Math.sqrt(Number(sq[1]))) + '.');
+    var pw = n.match(/(\d+(?:\.\d+)?)\s*(?:تربيع|squared)/) ||
+             n.match(/(?:مربع|square of)\s*(\d+(?:\.\d+)?)/);
+    if (pw) return R(fmt(pw[1]) + ' تربيع يساوي ' + fmt(Number(pw[1]) ** 2) + '.',
+                     fmt(pw[1]) + ' squared is ' + fmt(Number(pw[1]) ** 2) + '.');
+    var cb = n.match(/(\d+(?:\.\d+)?)\s*(?:تكعيب|cubed)/) ||
+             n.match(/(?:مكعب|cube of)\s*(\d+(?:\.\d+)?)/);
+    if (cb) return R(fmt(cb[1]) + ' تكعيب يساوي ' + fmt(Number(cb[1]) ** 3) + '.',
+                     fmt(cb[1]) + ' cubed is ' + fmt(Number(cb[1]) ** 3) + '.');
+    var ex = n.match(/(\d+(?:\.\d+)?)\s*(?:اس|power|to the power of|\^)\s*(\d+(?:\.\d+)?)/);
+    if (ex) return R(fmt(ex[1]) + ' أس ' + fmt(ex[2]) + ' يساوي ' + fmt(Math.pow(Number(ex[1]), Number(ex[2]))) + '.',
+                     fmt(ex[1]) + ' to the power of ' + fmt(ex[2]) + ' is ' + fmt(Math.pow(Number(ex[1]), Number(ex[2]))) + '.');
+    // factorial
+    var fc = n.match(/(?:مضروب|factorial(?: of)?)\s*(\d+)/) || n.match(/(\d+)\s*!/);
+    if (fc && Number(fc[1]) <= 20) {
+      var f = 1; for (var k = 2; k <= Number(fc[1]); k++) f *= k;
+      return R('مضروب ' + fc[1] + ' يساوي ' + fmt(f) + '.', 'Factorial of ' + fc[1] + ' is ' + fmt(f) + '.');
+    }
+    // prime / even / odd
+    if (a.length === 1 && /اولي|prime/.test(n)) {
+      var x = Math.round(a[0]), prime = x > 1;
+      for (var d = 2; d * d <= x; d++) if (x % d === 0) prime = false;
+      return prime ? R('أيوه، ' + x + ' عدد أولي، لا يقبل القسمة إلا على نفسه وواحد.', 'Yes, ' + x + ' is prime.')
+                   : R('لا، ' + x + ' ليس عددًا أوليًا.', 'No, ' + x + ' is not prime.');
+    }
+    if (a.length === 1 && /زوجي|فردي|even|odd/.test(n)) {
+      var ev = Math.round(a[0]) % 2 === 0;
+      return R(a[0] + (ev ? ' عدد زوجي.' : ' عدد فردي.'), a[0] + (ev ? ' is even.' : ' is odd.'));
+    }
+    // average
+    if (/متوسط|average|mean/.test(n) && a.length >= 2) {
+      var avg = a.reduce(function (s, v) { return s + v; }, 0) / a.length;
+      return R('المتوسط يساوي ' + fmt(avg) + '.', 'The average is ' + fmt(avg) + '.');
+    }
+    // geometry
+    if (/مساحه|area/.test(n) && /مستطيل|rectangle/.test(n) && a.length >= 2)
+      return R('مساحة المستطيل تساوي الطول في العرض، يعني ' + fmt(a[0] * a[1]) + '.',
+               'Rectangle area is length times width: ' + fmt(a[0] * a[1]) + '.');
+    if (/محيط|perimeter/.test(n) && /مستطيل|rectangle/.test(n) && a.length >= 2)
+      return R('محيط المستطيل يساوي ' + fmt(2 * (a[0] + a[1])) + '.',
+               'Rectangle perimeter is ' + fmt(2 * (a[0] + a[1])) + '.');
+    if (/مساحه|area/.test(n) && /مربع|square/.test(n) && a.length >= 1)
+      return R('مساحة المربع تساوي ' + fmt(a[0] * a[0]) + '.', 'Square area is ' + fmt(a[0] * a[0]) + '.');
+    if (/مساحه|area/.test(n) && /دايره|دائره|circle/.test(n) && a.length >= 1)
+      return R('مساحة الدائرة تساوي باي في مربع نصف القطر، يعني تقريبًا ' + fmt(Math.PI * a[0] * a[0]) + '.',
+               'Circle area is pi times radius squared: about ' + fmt(Math.PI * a[0] * a[0]) + '.');
+    if (/مساحه|area/.test(n) && /مثلث|triangle/.test(n) && a.length >= 2)
+      return R('مساحة المثلث تساوي نصف القاعدة في الارتفاع، يعني ' + fmt(a[0] * a[1] / 2) + '.',
+               'Triangle area is half base times height: ' + fmt(a[0] * a[1] / 2) + '.');
+    // speed / distance / time
+    if (/سرعه|speed/.test(n) && a.length >= 2 && /مسافه|distance|كيلومتر|km|متر/.test(n))
+      return R('السرعة تساوي المسافة على الزمن، يعني ' + fmt(a[0] / a[1]) + ' في وحدة الزمن.',
+               'Speed is distance over time: ' + fmt(a[0] / a[1]) + ' per time unit.');
+    if (/مسافه|distance/.test(n) && /سرعه|speed/.test(n) && a.length >= 2)
+      return R('المسافة تساوي السرعة في الزمن، يعني ' + fmt(a[0] * a[1]) + '.',
+               'Distance is speed times time: ' + fmt(a[0] * a[1]) + '.');
+    // word problems: remaining money
+    if (a.length >= 2 && /معايا|معي|اشتريت|صرفت|دفعت|الباقي|بقي|تبقي|يفضل|left|spent|bought/.test(n) &&
+        /باقي|بقي|تبقي|يفضل|left|remain/.test(n))
+      return R('الباقي يساوي ' + fmt(a[0] - a[1]) + '.', 'The remainder is ' + fmt(a[0] - a[1]) + '.');
+    // sharing
+    if (a.length >= 2 && /يتقسم|تقسيم|يوزع|وزع|نقسم|قسم|share|divide|split/.test(n) &&
+        /علي|بين|among|between|each|واحد/.test(n))
+      return R('كل واحد ياخد ' + fmt(a[0] / a[1]) + '.', 'Each share is ' + fmt(a[0] / a[1]) + '.');
+    // unit price / total price
+    if (a.length >= 2 && /(كل واحد|الواحد|each|per one)/.test(n) && /(بكام|سعر|price|how much)/.test(n) &&
+        !/(كل واحد ب|each costs|each is)/.test(n))
+      return R('سعر الواحد يساوي ' + fmt(a[1] / a[0]) + '.', 'Each one costs ' + fmt(a[1] / a[0]) + '.');
+    if (a.length >= 2 && /(كل واحد ب|سعر الواحد|each costs|each is)/.test(n))
+      return R('الإجمالي يساوي ' + fmt(a[0] * a[1]) + '.', 'The total is ' + fmt(a[0] * a[1]) + '.');
+    // age word problems
+    var born = n.match(/(?:اتولدت|ولدت|born(?: in)?)\s*(?:سنه|عام|in)?\s*(\d{4})/);
+    if (born) {
+      var age = new Date().getFullYear() - Number(born[1]);
+      return R('عمرك حوالي ' + age + ' سنة، حسب يوم ميلادك بالضبط.',
+               'You are about ' + age + ' years old, depending on your exact birthday.');
+    }
+    if (/عمري|my age|i am/.test(n) && /بعد|in \d+ years|after/.test(n) && a.length >= 2)
+      return R('هيبقى عمرك ' + fmt(a[0] + a[1]) + ' سنة.', 'You will be ' + fmt(a[0] + a[1]) + ' years old.');
+    // half / quarter / double
+    var hf = n.match(/(?:نص|نصف|half of)\s*(\d+(?:\.\d+)?)/);
+    if (hf) return R('نصف ' + fmt(hf[1]) + ' يساوي ' + fmt(Number(hf[1]) / 2) + '.',
+                     'Half of ' + fmt(hf[1]) + ' is ' + fmt(Number(hf[1]) / 2) + '.');
+    var qt = n.match(/(?:ربع|quarter of)\s*(\d+(?:\.\d+)?)/);
+    if (qt) return R('ربع ' + fmt(qt[1]) + ' يساوي ' + fmt(Number(qt[1]) / 4) + '.',
+                     'A quarter of ' + fmt(qt[1]) + ' is ' + fmt(Number(qt[1]) / 4) + '.');
+    // word-operator arithmetic: 12 زائد 5 / 12 في 4 / 12 على 3 / 12 ناقص 5
+    var wo = n.replace(/زايد|زائد|plus/g, '+').replace(/صفر/g, '0').replace(/ناقص|minus/g, '-')
+      .replace(/(\d)\s*في\s*(\d)/g, '$1*$2').replace(/(\d)\s*علي\s*(\d)/g, '$1/$2')
+      .replace(/مقسوم علي|divided by/g, '/').replace(/مضروب في|times|multiplied by/g, '*')
+      .replace(/[×x]/g, '*').replace(/÷/g, '/');
+    var em = wo.match(/\(?\s*-?\d+(?:\.\d+)?(?:\s*[+\-*/^]\s*\(?\s*-?\d+(?:\.\d+)?\)?)+/);
+    var intent = /احسب|حساب|يساوي|كام|نتيجه|calculate|what is|how much|equals|=/.test(n) ||
+                 /^[\d\s.+\-*/^()%]+$/.test(n);
+    if (em && intent) {
+      try {
+        var v = calcExpr(em[0]);
+        if (isFinite(v)) return R('النتيجة: ' + fmt(v) + '.', 'The result is ' + fmt(v) + '.');
+        return R('العملية دي غير معرفة، زي القسمة على صفر.', 'That operation is undefined, like dividing by zero.');
+      } catch (e) { /* fall through */ }
+    }
+    if (/قسمه علي صفر|divide by zero|divided by zero/.test(n))
+      return R('القسمة على صفر غير معرفة في الرياضيات.', 'Division by zero is undefined in mathematics.');
+    return null;
+  }
+
+  /* ---------- unit conversion ---------- */
+  var UNITS = {
+    // length (base: metre)
+    'مليمتر': ['len', 0.001, 'مليمتر', 'millimetres'], 'مم': ['len', 0.001, 'مليمتر', 'millimetres'],
+    'سنتيمتر': ['len', 0.01, 'سنتيمتر', 'centimetres'], 'سم': ['len', 0.01, 'سنتيمتر', 'centimetres'],
+    'متر': ['len', 1, 'متر', 'metres'], 'امتار': ['len', 1, 'متر', 'metres'],
+    'كيلومتر': ['len', 1000, 'كيلومتر', 'kilometres'],
+    'ميل': ['len', 1609.344, 'ميل', 'miles'], 'اميال': ['len', 1609.344, 'ميل', 'miles'],
+    'يارده': ['len', 0.9144, 'ياردة', 'yards'], 'قدم': ['len', 0.3048, 'قدم', 'feet'],
+    'بوصه': ['len', 0.0254, 'بوصة', 'inches'], 'انش': ['len', 0.0254, 'بوصة', 'inches'],
+    'mm': ['len', 0.001, 'مليمتر', 'millimetres'], 'millimetre': ['len', 0.001, 'مليمتر', 'millimetres'],
+    'millimeter': ['len', 0.001, 'مليمتر', 'millimetres'],
+    'cm': ['len', 0.01, 'سنتيمتر', 'centimetres'], 'centimetre': ['len', 0.01, 'سنتيمتر', 'centimetres'],
+    'centimeter': ['len', 0.01, 'سنتيمتر', 'centimetres'],
+    'm': ['len', 1, 'متر', 'metres'], 'metre': ['len', 1, 'متر', 'metres'], 'meter': ['len', 1, 'متر', 'metres'],
+    'km': ['len', 1000, 'كيلومتر', 'kilometres'], 'kilometre': ['len', 1000, 'كيلومتر', 'kilometres'],
+    'kilometer': ['len', 1000, 'كيلومتر', 'kilometres'],
+    'mile': ['len', 1609.344, 'ميل', 'miles'], 'miles': ['len', 1609.344, 'ميل', 'miles'],
+    'yard': ['len', 0.9144, 'ياردة', 'yards'], 'foot': ['len', 0.3048, 'قدم', 'feet'],
+    'feet': ['len', 0.3048, 'قدم', 'feet'], 'inch': ['len', 0.0254, 'بوصة', 'inches'],
+    'inches': ['len', 0.0254, 'بوصة', 'inches'],
+    // mass (base: kg)
+    'جرام': ['mass', 0.001, 'جرام', 'grams'], 'كيلوجرام': ['mass', 1, 'كيلوجرام', 'kilograms'],
+    'كيلو': ['mass', 1, 'كيلوجرام', 'kilograms'], 'طن': ['mass', 1000, 'طن', 'tonnes'],
+    'رطل': ['mass', 0.453592, 'رطل', 'pounds'], 'باوند': ['mass', 0.453592, 'رطل', 'pounds'],
+    'g': ['mass', 0.001, 'جرام', 'grams'], 'gram': ['mass', 0.001, 'جرام', 'grams'],
+    'kg': ['mass', 1, 'كيلوجرام', 'kilograms'], 'kilogram': ['mass', 1, 'كيلوجرام', 'kilograms'],
+    'ton': ['mass', 1000, 'طن', 'tonnes'], 'tonne': ['mass', 1000, 'طن', 'tonnes'],
+    'pound': ['mass', 0.453592, 'رطل', 'pounds'], 'pounds': ['mass', 0.453592, 'رطل', 'pounds'],
+    // volume (base: litre)
+    'لتر': ['vol', 1, 'لتر', 'litres'], 'مليلتر': ['vol', 0.001, 'مليلتر', 'millilitres'],
+    'جالون': ['vol', 3.78541, 'جالون', 'gallons'],
+    'litre': ['vol', 1, 'لتر', 'litres'], 'liter': ['vol', 1, 'لتر', 'litres'],
+    'ml': ['vol', 0.001, 'مليلتر', 'millilitres'], 'gallon': ['vol', 3.78541, 'جالون', 'gallons'],
+    // time (base: second)
+    'ثانيه': ['time', 1, 'ثانية', 'seconds'], 'ثواني': ['time', 1, 'ثانية', 'seconds'],
+    'دقيقه': ['time', 60, 'دقيقة', 'minutes'], 'دقايق': ['time', 60, 'دقيقة', 'minutes'],
+    'ساعه': ['time', 3600, 'ساعة', 'hours'], 'ساعات': ['time', 3600, 'ساعة', 'hours'],
+    'يوم': ['time', 86400, 'يوم', 'days'], 'ايام': ['time', 86400, 'يوم', 'days'],
+    'اسبوع': ['time', 604800, 'أسبوع', 'weeks'],
+    'second': ['time', 1, 'ثانية', 'seconds'], 'seconds': ['time', 1, 'ثانية', 'seconds'],
+    'minute': ['time', 60, 'دقيقة', 'minutes'], 'minutes': ['time', 60, 'دقيقة', 'minutes'],
+    'hour': ['time', 3600, 'ساعة', 'hours'], 'hours': ['time', 3600, 'ساعة', 'hours'],
+    'day': ['time', 86400, 'يوم', 'days'], 'days': ['time', 86400, 'يوم', 'days'],
+    'week': ['time', 604800, 'أسبوع', 'weeks'], 'weeks': ['time', 604800, 'أسبوع', 'weeks'],
+    // area (base: m2)
+    'فدان': ['area', 4200.83, 'فدان', 'feddans'], 'هكتار': ['area', 10000, 'هكتار', 'hectares'],
+    'hectare': ['area', 10000, 'هكتار', 'hectares'], 'acre': ['area', 4046.86, 'أكر', 'acres'],
+    'feddan': ['area', 4200.83, 'فدان', 'feddans'],
+    'متر مربع': ['area', 1, 'متر مربع', 'square metres'],
+    'كيلومتر مربع': ['area', 1000000, 'كيلومتر مربع', 'square kilometres'],
+    'سنتيمتر مربع': ['area', 0.0001, 'سنتيمتر مربع', 'square centimetres'],
+    'square metre': ['area', 1, 'متر مربع', 'square metres'],
+    'square meter': ['area', 1, 'متر مربع', 'square metres']
+  };
+  function unitAnswer(q, n, en) {
+    var R = function (ar, e) { return en ? e : ar; };
+    // temperature
+    var tm = n.match(/(-?\d+(?:\.\d+)?)\s*(?:درجه\s*)?(ميويه|سيليزيوس|فهرنهايت|celsius|fahrenheit|kelvin|كلفن)/);
+    if (tm && /حول|يساوي|كام|convert|in |to /.test(n + ' ')) {
+      var val = Number(tm[1]), from = tm[2];
+      var toF = /فهرنهايت|fahrenheit/.test(n.replace(tm[0], ''));
+      var toC = /ميويه|سيليزيوس|celsius/.test(n.replace(tm[0], ''));
+      if (/فهرنهايت|fahrenheit/.test(from) && toC)
+        return R(fmt(val) + ' فهرنهايت تساوي ' + fmt((val - 32) * 5 / 9) + ' درجة مئوية.',
+                 fmt(val) + ' Fahrenheit is ' + fmt((val - 32) * 5 / 9) + ' Celsius.');
+      if (/ميويه|سيليزيوس|celsius/.test(from) && toF)
+        return R(fmt(val) + ' درجة مئوية تساوي ' + fmt(val * 9 / 5 + 32) + ' فهرنهايت.',
+                 fmt(val) + ' Celsius is ' + fmt(val * 9 / 5 + 32) + ' Fahrenheit.');
+      if (/ميويه|سيليزيوس|celsius/.test(from) && /كلفن|kelvin/.test(n))
+        return R(fmt(val) + ' درجة مئوية تساوي ' + fmt(val + 273.15) + ' كلفن.',
+                 fmt(val) + ' Celsius is ' + fmt(val + 273.15) + ' Kelvin.');
+    }
+    // generic: find "<num> <unit>" and another unit mention
+    var keys = Object.keys(UNITS).sort(function (x, y) { return y.length - x.length; });
+    var found = [];
+    for (var i = 0; i < keys.length; i++) {
+      var key = keys[i];
+      var re = new RegExp('(^|\\s)(?:ال|ل|بال)?' + key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(\\s|$)');
+      var m = re.exec(n);
+      if (m) found.push({ key: key, idx: m.index, unit: UNITS[key] });
+    }
+    if (found.length < 2) return null;
+    found.sort(function (x, y) { return x.idx - y.idx; });
+    // the unit right after the number is the source; the other is the target
+    var a = nums(n);
+    if (!a.length && /(^|\s)(واحد|one)(\s|$)/.test(n)) a = [1];
+    if (!a.length) return null;
+    var numIdx = n.search(/\d/);
+    var src = null, dst = null;
+    for (var j = 0; j < found.length; j++) {
+      if (found[j].idx > numIdx && !src) src = found[j];
+      else if (found[j] !== src && !dst && found[j].unit[0] === (src && src.unit[0])) dst = found[j];
+    }
+    if (!src) { src = found[1]; dst = found[0]; }
+    if (!dst) dst = found.filter(function (f) { return f !== src && f.unit[0] === src.unit[0]; })[0];
+    if (!src || !dst || src.unit[0] !== dst.unit[0]) return null;
+    if (!/حول|تحويل|يساوي|كام|كم|في|convert|how many|in |to /.test(n + ' ')) return null;
+    var out = a[0] * src.unit[1] / dst.unit[1];
+    return R(fmt(a[0]) + ' ' + src.unit[2] + ' تساوي ' + fmt(out) + ' ' + dst.unit[2] + '.',
+             fmt(a[0]) + ' ' + src.unit[3] + ' is ' + fmt(out) + ' ' + dst.unit[3] + '.');
+  }
+
+  /* ---------- capitals & geography ---------- */
+  // [arabic country, english country, arabic capital, english capital]
+  var CAPITALS = [
+    ['مصر', 'egypt', 'القاهرة', 'Cairo'], ['السعوديه', 'saudi arabia', 'الرياض', 'Riyadh'],
+    ['الامارات', 'uae', 'أبوظبي', 'Abu Dhabi'], ['الكويت', 'kuwait', 'مدينة الكويت', 'Kuwait City'],
+    ['قطر', 'qatar', 'الدوحة', 'Doha'], ['البحرين', 'bahrain', 'المنامة', 'Manama'],
+    ['عمان', 'oman', 'مسقط', 'Muscat'], ['الاردن', 'jordan', 'عمّان', 'Amman'],
+    ['لبنان', 'lebanon', 'بيروت', 'Beirut'], ['سوريا', 'syria', 'دمشق', 'Damascus'],
+    ['العراق', 'iraq', 'بغداد', 'Baghdad'], ['اليمن', 'yemen', 'صنعاء', 'Sanaa'],
+    ['فلسطين', 'palestine', 'القدس', 'Jerusalem'], ['ليبيا', 'libya', 'طرابلس', 'Tripoli'],
+    ['تونس', 'tunisia', 'تونس', 'Tunis'], ['الجزائر', 'algeria', 'الجزائر', 'Algiers'],
+    ['المغرب', 'morocco', 'الرباط', 'Rabat'], ['السودان', 'sudan', 'الخرطوم', 'Khartoum'],
+    ['فرنسا', 'france', 'باريس', 'Paris'], ['المانيا', 'germany', 'برلين', 'Berlin'],
+    ['ايطاليا', 'italy', 'روما', 'Rome'], ['اسبانيا', 'spain', 'مدريد', 'Madrid'],
+    ['البرتغال', 'portugal', 'لشبونة', 'Lisbon'], ['بريطانيا', 'britain', 'لندن', 'London'],
+    ['انجلترا', 'england', 'لندن', 'London'], ['ايرلندا', 'ireland', 'دبلن', 'Dublin'],
+    ['هولندا', 'netherlands', 'أمستردام', 'Amsterdam'], ['بلجيكا', 'belgium', 'بروكسل', 'Brussels'],
+    ['سويسرا', 'switzerland', 'برن', 'Bern'], ['النمسا', 'austria', 'فيينا', 'Vienna'],
+    ['السويد', 'sweden', 'ستوكهولم', 'Stockholm'], ['النرويج', 'norway', 'أوسلو', 'Oslo'],
+    ['الدنمارك', 'denmark', 'كوبنهاجن', 'Copenhagen'], ['فنلندا', 'finland', 'هلسنكي', 'Helsinki'],
+    ['اليونان', 'greece', 'أثينا', 'Athens'], ['تركيا', 'turkey', 'أنقرة', 'Ankara'],
+    ['روسيا', 'russia', 'موسكو', 'Moscow'], ['اوكرانيا', 'ukraine', 'كييف', 'Kyiv'],
+    ['بولندا', 'poland', 'وارسو', 'Warsaw'], ['امريكا', 'america', 'واشنطن', 'Washington'],
+    ['الولايات المتحده', 'united states', 'واشنطن', 'Washington'],
+    ['كندا', 'canada', 'أوتاوا', 'Ottawa'], ['المكسيك', 'mexico', 'مكسيكو سيتي', 'Mexico City'],
+    ['البرازيل', 'brazil', 'برازيليا', 'Brasilia'], ['الارجنتين', 'argentina', 'بوينس آيرس', 'Buenos Aires'],
+    ['الصين', 'china', 'بكين', 'Beijing'], ['اليابان', 'japan', 'طوكيو', 'Tokyo'],
+    ['كوريا الجنوبيه', 'south korea', 'سول', 'Seoul'], ['الهند', 'india', 'نيودلهي', 'New Delhi'],
+    ['باكستان', 'pakistan', 'إسلام آباد', 'Islamabad'], ['اندونيسيا', 'indonesia', 'جاكرتا', 'Jakarta'],
+    ['ماليزيا', 'malaysia', 'كوالالمبور', 'Kuala Lumpur'], ['تايلاند', 'thailand', 'بانكوك', 'Bangkok'],
+    ['فيتنام', 'vietnam', 'هانوي', 'Hanoi'], ['استراليا', 'australia', 'كانبرا', 'Canberra'],
+    ['نيوزيلندا', 'new zealand', 'ويلينجتون', 'Wellington'],
+    ['جنوب افريقيا', 'south africa', 'بريتوريا', 'Pretoria'],
+    ['نيجيريا', 'nigeria', 'أبوجا', 'Abuja'], ['كينيا', 'kenya', 'نيروبي', 'Nairobi'],
+    ['اثيوبيا', 'ethiopia', 'أديس أبابا', 'Addis Ababa'], ['ايران', 'iran', 'طهران', 'Tehran'],
+    ['افغانستان', 'afghanistan', 'كابل', 'Kabul']
+  ];
+  function capitalAnswer(q, n, en) {
+    var i, c;
+    var asksCapital = /عاصمه|capital/.test(n);
+    if (asksCapital) {
+      for (i = 0; i < CAPITALS.length; i++) {
+        c = CAPITALS[i];
+        if (n.indexOf(c[0]) >= 0 || new RegExp('\\b' + c[1] + '\\b').test(n))
+          return en ? 'The capital of ' + c[1] + ' is ' + c[3] + '.'
+                    : 'عاصمة ' + c[0].replace(/^ال/, 'ال') + ' هي ' + c[2] + '.';
+      }
+      for (i = 0; i < CAPITALS.length; i++) {
+        c = CAPITALS[i];
+        if (n.indexOf(norm(c[2])) >= 0 || n.indexOf(c[3].toLowerCase()) >= 0)
+          return en ? c[3] + ' is the capital of ' + c[1] + '.'
+                    : c[2] + ' هي عاصمة ' + c[0] + '.';
+      }
+      return en ? 'Tell me the country name and I will give you its capital.'
+                : 'قولي اسم الدولة وأقولك عاصمتها على طول.';
+    }
+    // reverse: "القاهرة عاصمة إيه" handled above; "cairo is the capital of" too.
+    return null;
+  }
+
+  /* ---------- expanded general knowledge: [regex on norm, arabic, english] ---------- */
+  var KB2 = [
+    [/فصول السنه|ليه.*فصول|seasons|why.*seasons/, 'فصول السنة سببها ميل محور الأرض أثناء دورانها حول الشمس، فتتغير زاوية سقوط أشعة الشمس وطول النهار على مدار السنة.', 'Seasons happen because Earth axis is tilted as it orbits the Sun, changing sunlight angle and day length through the year.'],
+    [/كسوف|خسوف|eclipse/, 'الكسوف يحصل لما القمر ييجي بين الشمس والأرض فيحجب ضوءها، والخسوف لما الأرض تيجي بين الشمس والقمر فيقع ظلها على القمر.', 'A solar eclipse is the Moon blocking the Sun; a lunar eclipse is Earth shadow falling on the Moon.'],
+    [/مد وجزر|tides/, 'المد والجزر سببه جاذبية القمر أساسًا، فتشد مياه البحار والمحيطات فترتفع وتنخفض على مدار اليوم.', 'Tides are mainly caused by the Moon gravity pulling ocean water up and down through the day.'],
+    [/قوس قزح|rainbow/, 'قوس قزح يظهر لما ضوء الشمس ينكسر ويتحلل داخل قطرات المطر، فيتفرق لألوان الطيف السبعة.', 'A rainbow forms when sunlight refracts and splits inside raindrops into the spectrum colors.'],
+    [/برق|رعد|lightning|thunder/, 'البرق تفريغ كهربائي ضخم بين السحب أو بين السحابة والأرض، والرعد هو صوت الهواء وهو بيتمدد بسرعة من حرارة البرق.', 'Lightning is a huge electric discharge; thunder is the sound of air expanding fast from its heat.'],
+    [/مغناطيس|magnet/, 'المغناطيس يجذب الحديد وبعض المعادن، وله قطبان شمالي وجنوبي: المتشابهان يتنافران والمختلفان يتجاذبان.', 'A magnet attracts iron and some metals; like poles repel and opposite poles attract.'],
+    [/احتكاك|friction/, 'الاحتكاك قوة تقاوم الحركة بين سطحين متلامسين، وهو اللي بيخليك تمشي وتفرمل، وبيحول جزء من الحركة لحرارة.', 'Friction resists motion between touching surfaces; it lets you walk and brake, turning some motion into heat.'],
+    [/حالات الماده|states of matter|صلب.*سائل.*غاز/, 'المادة لها حالات أساسية: صلبة شكلها ثابت، وسائلة تأخذ شكل الإناء، وغازية تنتشر في المكان كله، والحرارة تنقل بين الحالات.', 'Matter is solid with fixed shape, liquid taking its container shape, or gas spreading out; heat moves it between states.'],
+    [/حمض|قاعده كيميائيه|acid|alkali|ph\b/, 'الأحماض مواد حامضة الطعم تتفاعل مع القواعد، والقواعد عكسها، ومقياس الأس الهيدروجيني يقيس قوة كل منهما من صفر لأربعة عشر.', 'Acids and bases react with each other; the pH scale measures their strength from zero to fourteen.'],
+    [/جدول دوري|periodic table|رمز.*(حديد|ذهب|اكسجين|هيدروجين)|symbol.*(iron|gold|oxygen|hydrogen)/, 'الجدول الدوري يرتب العناصر الكيميائية حسب عددها الذري. أمثلة: الهيدروجين رمزه H، والأكسجين O، والحديد Fe، والذهب Au، والماء H2O.', 'The periodic table orders elements by atomic number. Hydrogen is H, oxygen O, iron Fe, gold Au, and water is H2O.'],
+    [/قوانين نيوتن|newton.*law|laws of motion/, 'قوانين نيوتن للحركة: الجسم الساكن يفضل ساكنًا ما لم تؤثر قوة، والقوة تساوي الكتلة في العجلة، ولكل فعل رد فعل مساوٍ ومعاكس.', 'Newton laws: objects keep their state unless a force acts, force equals mass times acceleration, and every action has an equal opposite reaction.'],
+    [/اينشتاين|einstein|نسبيه|relativity/, 'أينشتاين صاحب نظرية النسبية، وأشهر معادلاته الطاقة تساوي الكتلة في مربع سرعة الضوء، وبيّن أن الزمن والمكان مرتبطان.', 'Einstein created relativity; his famous equation says energy equals mass times the speed of light squared.'],
+    [/سرعه الصوت|speed of sound/, 'سرعة الصوت في الهواء حوالي ثلاثمئة وثلاثة وأربعين مترًا في الثانية، وبتزيد في الماء والمواد الصلبة.', 'Sound travels about 343 metres per second in air, faster in water and solids.'],
+    [/غليان|تجمد|boiling|freezing/, 'الماء يتجمد عند صفر درجة مئوية ويغلي عند مئة درجة عند مستوى سطح البحر، والضغط بيغير درجتي التجمد والغليان.', 'Water freezes at zero Celsius and boils at one hundred at sea level; pressure changes both points.'],
+    [/بركان|volcano/, 'البركان فتحة في قشرة الأرض تخرج منها الصهارة والغازات من باطنها، وبعد خروجها على السطح تسمى حممًا.', 'A volcano is an opening in Earth crust where magma and gases escape; on the surface it is called lava.'],
+    [/زلزال|earthquake/, 'الزلزال اهتزاز مفاجئ في قشرة الأرض بسبب حركة الصفائح الصخرية تحتها، ويقاس بمقياس ريختر.', 'An earthquake is a sudden shaking of Earth crust from moving rock plates, measured on the Richter scale.'],
+    [/تغير المناخ|احتباس حراري|climate change|global warming/, 'تغير المناخ ارتفاع تدريجي في حرارة الأرض بسبب غازات مثل ثاني أكسيد الكربون من حرق الوقود، وحله طاقة نظيفة وتشجير وترشيد.', 'Climate change is Earth gradual warming from gases like carbon dioxide from burning fuel; clean energy and trees help.'],
+    [/اعاده تدوير|recycl/, 'إعادة التدوير تحويل المخلفات لمواد جديدة بدل رميها، فتوفر الطاقة والخامات وتقلل التلوث.', 'Recycling turns waste into new materials instead of throwing it away, saving energy and reducing pollution.'],
+    [/عدد عظام|how many bones|عظام الانسان/, 'جسم الإنسان البالغ فيه مئتان وست عظام، والأطفال يولدون بعدد أكبر ثم تلتحم بعض العظام مع النمو.', 'An adult human has 206 bones; babies are born with more, and some fuse as they grow.'],
+    [/نبض القلب|heart rate|دقات القلب/, 'نبض قلب البالغ وقت الراحة غالبًا بين ستين ومئة نبضة في الدقيقة، ويزيد مع الرياضة والتوتر.', 'A resting adult heart rate is usually 60 to 100 beats per minute, rising with exercise and stress.'],
+    [/فيتامين|vitamin/, 'الفيتامينات مواد يحتاجها الجسم بكميات صغيرة: فيتامين د من الشمس للعظام، وفيتامين سي من الحمضيات للمناعة، وفيتامين أ للنظر.', 'Vitamins are needed in small amounts: D from sun for bones, C from citrus for immunity, A for vision.'],
+    [/بكتيريا|فيروس|bacteria|virus/, 'البكتيريا كائنات حية وحيدة الخلية، بعضها نافع وبعضها يسبب مرضًا، أما الفيروس فأصغر ولا يتكاثر إلا داخل خلية حية.', 'Bacteria are single-celled living things, some helpful and some harmful; viruses are smaller and reproduce only inside living cells.'],
+    [/لقاح|تطعيم|vaccine/, 'اللقاح يدرب جهاز المناعة على التعرف على الميكروب قبل الإصابة الحقيقية، فيقلل المرض وانتشاره.', 'A vaccine trains the immune system to recognize a germ before real infection, reducing illness and spread.'],
+    [/اكبر كوكب|largest planet/, 'المشتري أكبر كوكب في المجموعة الشمسية، وأصغرها عطارد، وأقربها للشمس عطارد وأبعدها نبتون.', 'Jupiter is the largest planet; Mercury is the smallest and closest to the Sun, Neptune the farthest.'],
+    [/ترتيب الكواكب|planets order|كواكب المجموعه/, 'ترتيب الكواكب من الشمس: عطارد، الزهرة، الأرض، المريخ، المشتري، زحل، أورانوس، نبتون.', 'Planets from the Sun: Mercury, Venus, Earth, Mars, Jupiter, Saturn, Uranus, Neptune.'],
+    [/اطول نهر|longest river/, 'النيل يُعد أطول أنهار العالم بطول حوالي ستة آلاف وستمئة وخمسين كيلومترًا، ويليه الأمازون الأغزر ماءً.', 'The Nile is considered the longest river, about 6,650 kilometres; the Amazon carries the most water.'],
+    [/اعلي جبل|اعلى جبل|highest mountain|everest|ايفرست/, 'قمة إيفرست في الهيمالايا أعلى قمة في العالم، ارتفاعها حوالي ثمانية آلاف وثمانمئة وتسعة وأربعين مترًا.', 'Mount Everest in the Himalayas is the highest peak, about 8,849 metres.'],
+    [/اكبر دوله|largest country|اصغر دوله|smallest country/, 'روسيا أكبر دولة في العالم مساحة، والفاتيكان أصغر دولة، والصين والهند أكبر دولتين في عدد السكان.', 'Russia is the largest country by area, Vatican City the smallest; India and China have the largest populations.'],
+    [/محيطات|oceans|اكبر محيط/, 'محيطات العالم خمسة: الهادئ وهو الأكبر، والأطلسي، والهندي، والمتجمد الشمالي، والجنوبي.', 'There are five oceans: Pacific the largest, Atlantic, Indian, Arctic, and Southern.'],
+    [/قارات|continents/, 'قارات العالم سبع: آسيا وهي الأكبر، وأفريقيا، وأمريكا الشمالية، وأمريكا الجنوبية، وأوروبا، وأستراليا، والقارة القطبية الجنوبية.', 'Seven continents: Asia the largest, Africa, North America, South America, Europe, Australia, and Antarctica.'],
+    [/مساحه مصر|area of egypt/, 'مساحة مصر حوالي مليون واثنين ألف كيلومتر مربع، وعاصمتها القاهرة، وعملتها الجنيه المصري.', 'Egypt area is about 1,002,000 square kilometres; its capital is Cairo and currency the Egyptian pound.'],
+    [/اول.*(قمر|هبوط)|first.*moon|ابولو|apollo/, 'أول إنسان مشى على القمر هو نيل أرمسترونج سنة ألف وتسعمئة وتسعة وستين في مهمة أبولو أحد عشر.', 'Neil Armstrong first walked on the Moon in 1969 on Apollo 11.'],
+    [/حرب اكتوبر|اكتوبر 1973|october war|1973/, 'حرب أكتوبر سنة ألف وتسعمئة وثلاثة وسبعين عبر فيها الجيش المصري قناة السويس وحطم خط بارليف واستعاد سيناء بالتدريج بعدها.', 'In the October 1973 war, Egypt crossed the Suez Canal, broke the Bar Lev line, and gradually regained Sinai.'],
+    [/ثوره 1919|ثوره 1952|revolution.*egypt|egypt.*revolution/, 'ثورة ألف وتسعمئة وتسعة عشر بقيادة سعد زغلول ضد الاحتلال البريطاني، وثورة يوليو ألف وتسعمئة واثنين وخمسين أنهت الملكية وبدأت الجمهورية.', 'The 1919 revolution led by Saad Zaghloul opposed British occupation; July 1952 ended the monarchy and began the republic.'],
+    [/سد عالي|high dam|aswan dam/, 'السد العالي في أسوان بني لحجز مياه النيل وتوليد الكهرباء وحماية مصر من الفيضان والجفاف، واكتمل بناؤه سنة ألف وتسعمئة وسبعين.', 'The Aswan High Dam stores Nile water, generates electricity, and protects Egypt from flood and drought; completed in 1970.'],
+    [/قناه السويس|suez canal/, 'قناة السويس ممر مائي يصل البحر الأحمر بالمتوسط، افتتحت سنة ألف وثمانمئة وتسعة وستين، وهي من أهم طرق التجارة العالمية.', 'The Suez Canal links the Red Sea to the Mediterranean, opened in 1869, and is a key world trade route.'],
+    [/حرب عالميه اولي|world war (1|i|one)|الحرب العالميه الاولي/, 'الحرب العالمية الأولى من ألف وتسعمئة وأربعة عشر لألف وتسعمئة وثمانية عشر، وانتهت بهزيمة ألمانيا وحلفائها.', 'World War One ran from 1914 to 1918 and ended with Germany and its allies defeated.'],
+    [/حرب عالميه ثانيه|world war (2|ii|two)|الحرب العالميه الثانيه/, 'الحرب العالمية الثانية من ألف وتسعمئة وتسعة وثلاثين لألف وتسعمئة وخمسة وأربعين، وانتهت بهزيمة ألمانيا النازية واليابان.', 'World War Two ran from 1939 to 1945 and ended with Nazi Germany and Japan defeated.'],
+    [/مخترع|invented|اخترع/, 'من المخترعين المشهورين: إديسون والمصباح الكهربائي العملي، وجراهام بل والهاتف، والأخوان رايت والطائرة، وتيم بيرنرز لي والويب.', 'Famous inventors: Edison and the practical light bulb, Bell and the telephone, the Wright brothers and the airplane, Tim Berners-Lee and the web.'],
+    [/مكتبة الاسكندريه|مكتبه الاسكندريه|library of alexandria/, 'مكتبة الإسكندرية القديمة كانت أكبر مكتبة في العالم القديم، والمكتبة الحديثة افتتحت سنة ألفين واثنين قرب موقعها التاريخي.', 'The ancient Library of Alexandria was the largest of the old world; the modern library opened in 2002 near its historic site.'],
+    [/متغير|variable/, 'المتغير في البرمجة اسم يخزن قيمة في الذاكرة، مثل س يساوي خمسة، وتقدر تغير قيمته أثناء تشغيل البرنامج.', 'A variable is a named place in memory storing a value, like x equals five, changeable while the program runs.'],
+    [/(^|\s)(حلقه|loop)(\s|$)|for loop|while loop/, 'الحلقة في البرمجة تكرار مجموعة أوامر: حلقة فور لعدد مرات معروف، ووايل لحد ما شرط يتحقق أو يبطل.', 'A loop repeats commands: for when the count is known, while until a condition changes.'],
+    [/داله برمجيه|function.*program|ايه.*function|what is a function/, 'الدالة في البرمجة مجموعة أوامر لها اسم، تستقبل مدخلات وترجع نتيجة، وبتخلي الكود منظم وقابل لإعادة الاستخدام.', 'A function is named reusable code that takes inputs and returns a result.'],
+    [/مصفوفه|array|list in python|قايمه.*بايثون/, 'المصفوفة أو القائمة تخزن مجموعة قيم مرتبة تحت اسم واحد، وتصل لكل عنصر برقمه الذي يبدأ من صفر.', 'An array or list stores ordered values under one name, accessed by index starting at zero.'],
+    [/شرط|if statement|if condition|جمله شرطيه/, 'الجملة الشرطية تنفذ كودًا لو الشرط صحيح وكودًا آخر لو غلط، مثل: لو الدرجة أكبر من خمسين يبقى ناجح.', 'A conditional runs one code path if true and another if false, like pass if the grade is above fifty.'],
+    [/html|css/, 'إتش تي إم إل يبني هيكل صفحة الويب ومحتواها، وسي إس إس يتحكم في شكلها وألوانها وتنسيقها، وجافاسكريبت يضيف التفاعل.', 'HTML builds a web page structure, CSS controls its look, and JavaScript adds interaction.'],
+    [/git\b|جيت\b|github.*(ايه|what)/, 'جيت نظام لتتبع نسخ الكود والرجوع لأي نسخة قديمة، وجيت هب موقع لاستضافة المشاريع والتعاون عليها.', 'Git tracks code versions; GitHub hosts projects for collaboration.'],
+    [/api\b|ايه.*api|what is an api/, 'واجهة برمجة التطبيقات طريقة منظمة تخلي برنامجين يكلموا بعض: واحد يطلب بيانات أو خدمة والتاني يرد بصيغة مفهومة.', 'An API is a structured way for two programs to talk: one requests data or a service, the other replies.'],
+    [/خوارزميه|algorithm/, 'الخوارزمية خطوات مرتبة ومحددة لحل مشكلة، زي وصفة الطبخ بالضبط لكن للحاسوب.', 'An algorithm is ordered, precise steps to solve a problem, like a recipe for a computer.'],
+    [/bug|خطا برمجي|تصحيح.*كود|debug/, 'الباج خطأ في الكود يخلي النتيجة غلط، وتصحيحه يكون بقراءة رسالة الخطأ وتجربة أجزاء صغيرة لحد ما توصل للسبب.', 'A bug is a code error; debugging means reading the error message and testing small parts to find the cause.'],
+    [/oop|برمجه كائنيه|object oriented|كلاس|class in/, 'البرمجة كائنية التوجه تنظم الكود في كلاسات تصف الأشياء وخصائصها وأفعالها، والكائن نسخة حقيقية من الكلاس.', 'Object-oriented programming organizes code into classes describing things and their actions; an object is an instance.'],
+    [/recursion|استدعاء ذاتي/, 'الاستدعاء الذاتي أن الدالة تنادي نفسها على جزء أصغر من المشكلة لحد ما توصل لحالة بسيطة توقف عندها.', 'Recursion is a function calling itself on a smaller part of the problem until a simple base case.'],
+    [/بومودورو|pomodoro/, 'تقنية بومودورو: ذاكر خمسة وعشرين دقيقة بتركيز كامل، ثم راحة خمس دقائق، وبعد أربع جولات راحة أطول.', 'Pomodoro: study 25 focused minutes, rest 5, and take a longer break after four rounds.'],
+    [/تسويف|procrastinat|باجل|بأجل/, 'ضد التسويف: ابدأ بأصغر خطوة ممكنة في دقيقتين، وابعد الموبايل، وكافئ نفسك بعد الإنجاز. البداية هي أصعب جزء.', 'Beat procrastination: start with a two-minute tiny step, move the phone away, and reward yourself after.'],
+    [/حفظ|memoriz|انسي بسرعه|بنسى|نسيان/, 'الحفظ يثبت بالتكرار المتباعد والاسترجاع من الذاكرة وربط المعلومة بمثال أو صورة، مش بإعادة القراءة بس.', 'Memory sticks with spaced repetition, recalling from memory, and linking facts to examples, not rereading alone.'],
+    [/تركيز.*مذاكره|focus.*study|ازاي اركز/, 'للتركيز: مكان ثابت، موبايل بعيد أو صامت، هدف صغير لكل جلسة، وراحات قصيرة منتظمة.', 'For focus: a fixed place, phone away or silent, one small goal per session, and regular short breaks.'],
+    [/present simple|مضارع.*بسيط/, 'المضارع البسيط في الإنجليزية للحقائق والعادات: أنا أذهب، هو يذهب مع إضافة إس للفعل مع المفرد الغائب.', 'Present simple is for facts and habits: I go, but he goes with an added s.'],
+    [/past simple|ماضي.*بسيط/, 'الماضي البسيط لأحداث انتهت في وقت محدد، وغالبًا ينتهي الفعل بإي دي، وبعض الأفعال شاذة مثل ذهب تصبح وينت.', 'Past simple is for finished events; verbs usually end in ed, with irregulars like go becoming went.'],
+    [/a و an|a or an|ادوات التعريف|articles/, 'في الإنجليزية: إيه قبل كلمة تبدأ بصوت ساكن، وآن قبل صوت متحرك، وذا لشيء محدد معروف للسامع.', 'Use a before a consonant sound, an before a vowel sound, and the for something specific and known.'],
+    [/جمع.*انجليزي|plural/, 'جمع الإنجليزية غالبًا بإضافة إس، وبعد إس أو ش أو تش نضيف إي إس، وبعض الكلمات شاذة مثل طفل أطفال ورجل رجال.', 'English plurals usually add s, es after s, sh or ch, with irregulars like child to children.'],
+    [/مقارنه.*انجليزي|comparative|superlative/, 'المقارنة في الإنجليزية: الصفة القصيرة تأخذ إي آر ثم ذان، والطويلة قبلها مور، والأفضل تأخذ إي إس تي أو موست.', 'Comparatives: short adjectives take er than, long ones take more; superlatives take est or most.']
+  ];
+
+  /* ---------- translation dictionary (common words & phrases) ---------- */
+  var DICT = {
+    'كتاب': 'book', 'قلم': 'pen', 'مدرسه': 'school', 'جامعه': 'university',
+    'طالب': 'student', 'معلم': 'teacher', 'دكتور': 'doctor', 'مهندس': 'engineer',
+    'بيت': 'house', 'باب': 'door', 'شباك': 'window', 'كرسي': 'chair',
+    'ترابيزه': 'table', 'مكتب': 'desk', 'مكتبه': 'library', 'محاضره': 'lecture',
+    'امتحان': 'exam', 'سؤال': 'question', 'اجابه': 'answer', 'درس': 'lesson',
+    'علم': 'science', 'معرفه': 'knowledge', 'لغه': 'language', 'كلمه': 'word',
+    'جمله': 'sentence', 'حاسوب': 'computer', 'كمبيوتر': 'computer', 'موبايل': 'mobile phone',
+    'هاتف': 'phone', 'انترنت': 'internet', 'برنامج': 'program', 'مشروع': 'project',
+    'ماء': 'water', 'طعام': 'food', 'اكل': 'food', 'خبز': 'bread', 'قهوه': 'coffee',
+    'شاي': 'tea', 'سكر': 'sugar', 'ملح': 'salt', 'تفاح': 'apple', 'موز': 'banana',
+    'برتقال': 'orange', 'شمس': 'sun', 'قمر': 'moon', 'نجم': 'star', 'ارض': 'earth',
+    'سماء': 'sky', 'بحر': 'sea', 'نهر': 'river', 'جبل': 'mountain', 'شجره': 'tree',
+    'زهره': 'flower', 'قطه': 'cat', 'كلب': 'dog', 'حصان': 'horse', 'طاير': 'bird',
+    'سمك': 'fish', 'اسد': 'lion', 'حب': 'love', 'سلام': 'peace', 'حريه': 'freedom',
+    'عدل': 'justice', 'حق': 'right', 'وقت': 'time', 'يوم': 'day', 'ليل': 'night',
+    'صباح': 'morning', 'مساء': 'evening', 'سنه': 'year', 'شهر': 'month', 'اسبوع': 'week',
+    'ساعه': 'hour', 'دقيقه': 'minute', 'مدينه': 'city', 'قريه': 'village', 'شارع': 'street',
+    'سياره': 'car', 'طياره': 'airplane', 'قطار': 'train', 'سفينه': 'ship',
+    'مال': 'money', 'فلوس': 'money', 'سوق': 'market', 'محل': 'shop', 'عمل': 'work',
+    'شغل': 'work', 'نجاح': 'success', 'فشل': 'failure', 'قوه': 'power', 'ضعف': 'weakness',
+    'كبير': 'big', 'صغير': 'small', 'سريع': 'fast', 'بطيء': 'slow', 'جديد': 'new',
+    'قديم': 'old', 'جميل': 'beautiful', 'سعيد': 'happy', 'حزين': 'sad', 'تعبان': 'tired',
+    'جوعان': 'hungry', 'عطشان': 'thirsty', 'صديق': 'friend', 'اخ': 'brother', 'اخت': 'sister',
+    'اب': 'father', 'ام': 'mother', 'ابن': 'son', 'بنت': 'girl', 'ولد': 'boy',
+    'رجل': 'man', 'امراه': 'woman', 'طفل': 'child', 'ناس': 'people', 'عالم': 'world',
+    'حياه': 'life', 'موت': 'death', 'صحه': 'health', 'مرض': 'disease', 'دواء': 'medicine',
+    'قلب': 'heart', 'عقل': 'mind', 'جسم': 'body', 'يد': 'hand', 'عين': 'eye',
+    'صباح الخير': 'good morning', 'مساء الخير': 'good evening', 'شكرا لك': 'thank you',
+    'كيف حالك': 'how are you', 'الى اللقاء': 'goodbye', 'من فضلك': 'please',
+    'ما اسمك': 'what is your name', 'انا طالب': 'I am a student',
+    'اين المكتبه': 'where is the library', 'احب التعلم': 'I love learning',
+    'بالتوفيق': 'good luck', 'مبروك': 'congratulations', 'اهلا بك': 'welcome',
+    'تصبح علي خير': 'good night', 'انا بخير': 'I am fine', 'لا افهم': 'I do not understand',
+    'هل يمكنك مساعدتي': 'can you help me', 'كم الساعه': 'what time is it'
+  };
+  var DICT_REV = {};
+  Object.keys(DICT).forEach(function (k) { if (!DICT_REV[DICT[k]]) DICT_REV[DICT[k]] = k; });
+
+  function translateAnswer(q, n, en) {
+    var wantsEn = /بالانجليزي|in english|to english/.test(n);
+    var wantsAr = /بالعربي|in arabic|to arabic/.test(n);
+    var asks = /ترجم|translate|يعني ايه|ما معني|معني كلمه|معني|how do you say|what does .* mean/.test(n) || wantsEn || wantsAr;
+    if (!asks) return null;
+    var body = n.replace(/ترجم|translate|يعني ايه|ما معني|معني كلمه|معني|كلمه|بالانجليزي|بالعربي|in english|in arabic|to english|to arabic|how do you say|what does|mean|please|لو سمحت/g, ' ')
+      .replace(/\s+/g, ' ').trim();
+    // try longest phrase match inside body
+    var keys = Object.keys(DICT).concat(Object.keys(DICT_REV))
+      .sort(function (x, y) { return y.length - x.length; });
+    for (var i = 0; i < keys.length; i++) {
+      var k = keys[i];
+      if (body === k || (' ' + body + ' ').indexOf(' ' + k + ' ') >= 0) {
+        if (DICT[k] && !wantsAr) return '«' + k + '» بالإنجليزية: ' + DICT[k] + '.';
+        if (DICT_REV[k] && !wantsEn) return '"' + k + '" in Arabic: ' + DICT_REV[k] + '.';
+        if (DICT[k]) return '«' + k + '» بالإنجليزية: ' + DICT[k] + '.';
+        if (DICT_REV[k]) return '"' + k + '" in Arabic: ' + DICT_REV[k] + '.';
+      }
+    }
+    if (body && body.length <= 60 && /ترجم|translate/.test(n))
+      return en ? 'I do not have that exact phrase in my built-in dictionary yet. Try a common word or a short phrase.'
+                : 'الجملة دي مش موجودة في قاموسي المدمج لسه. جرب كلمة شائعة أو عبارة قصيرة وأترجمها لك.';
+    return null;
+  }
+
+  /* ---------- jokes, motivation, study tips (rotating) ---------- */
+  var JOKES_AR = [
+    'مرة كمبيوتر راح للدكتور، قال له: عندي فيروس. قال له الدكتور: خد مضاد فيروسات ونام بدري.',
+    'ليه الرياضيات حزينة؟ عشان عندها مشاكل كتير ومحدش بيحلها.',
+    'طالب سأل المدرس: هو الامتحان صعب؟ قال له: لا، الإجابات هي اللي صعبة.',
+    'مرة واحد اشترى ساعة ضد الماء، غرقت منه وهو بيغسل إيده.',
+    'ليه الكتاب دايمًا هادي؟ عشان عنده فصول كتير وبيعديها واحدة واحدة.'
+  ];
+  var JOKES_EN = [
+    'Why did the computer go to the doctor? It had a virus.',
+    'Why is math sad? Because it has too many problems.',
+    'Why did the student bring a ladder to school? To reach high school.',
+    'What do you call a fish without eyes? A fsh.',
+    'Why did the book stay calm? It had many chapters and took them one by one.'
+  ];
+  var QUOTES_AR = [
+    'النجاح مش قفزة واحدة، ده خطوات صغيرة ثابتة كل يوم. ابدأ بخطوة النهاردة.',
+    'كل خبير كان في يوم مبتدئ رفض يستسلم. كمل، أنت أقرب مما تظن.',
+    'الغلط مش فشل، الغلط معلومة بتقولك الطريق الصح فين.',
+    'لا تقارن بدايتك بمنتصف طريق غيرك. ركز في خطوتك الجاية بس.',
+    'الوقت اللي بتستثمره في التعلم عمره ما بيضيع، بيتراكم.'
+  ];
+  var QUOTES_EN = [
+    'Success is not one jump; it is small steady steps every day. Start with one today.',
+    'Every expert was once a beginner who refused to give up.',
+    'A mistake is not failure; it is information pointing to the right road.',
+    'Do not compare your beginning to someone else middle. Focus on your next step.',
+    'Time invested in learning is never lost; it compounds.'
+  ];
+  var TIPS_AR = [
+    'نصيحة مذاكرة: اشرح الدرس بصوتك كأنك بتدرسه لحد تاني، اللي تعجز تشرحه هو اللي محتاج تراجعه.',
+    'نصيحة مذاكرة: اختبر نفسك بأسئلة قصيرة بدل إعادة القراءة، الاسترجاع بيثبت المعلومة أضعاف.',
+    'نصيحة مذاكرة: قسم المادة لأجزاء صغيرة، وخلص جزء واحد كويس قبل ما تنقل للي بعده.',
+    'نصيحة مذاكرة: راجع بعد يوم، ثم بعد ثلاثة أيام، ثم بعد أسبوع. التباعد ده سر الذاكرة الطويلة.',
+    'نصيحة مذاكرة: اربط كل معلومة جديدة بمثال من حياتك، الأمثلة بتلزق في الذاكرة.'
+  ];
+  var TIPS_EN = [
+    'Study tip: explain the lesson aloud as if teaching it; what you cannot explain is what to review.',
+    'Study tip: test yourself with short questions instead of rereading; recall fixes memory far better.',
+    'Study tip: split the material into small parts and finish one well before moving on.',
+    'Study tip: review after one day, three days, then a week. Spacing is the secret of long memory.',
+    'Study tip: link every new fact to an example from your life; examples stick in memory.'
+  ];
+
+  /* ---------- quiz bank & flashcards ---------- */
+  var QUIZ = [
+    ['ما أكبر كوكب في المجموعة الشمسية؟', 'What is the largest planet?', ['المشتري', 'jupiter'], 'المشتري أكبر كوكب، وكتلته أكبر من باقي الكواكب مجتمعة تقريبًا.', 'Jupiter is the largest planet.'],
+    ['ما عاصمة اليابان؟', 'What is the capital of Japan?', ['طوكيو', 'tokyo'], 'طوكيو عاصمة اليابان.', 'Tokyo is the capital of Japan.'],
+    ['كم يساوي سبعة في ثمانية؟', 'What is seven times eight?', ['56', 'سته وخمسين', 'ستة وخمسون', 'fifty six'], 'سبعة في ثمانية يساوي ستة وخمسين.', 'Seven times eight is fifty-six.'],
+    ['ما العضية المسؤولة عن إنتاج الطاقة في الخلية؟', 'Which organelle produces cell energy?', ['ميتوكوندريا', 'mitochondria'], 'الميتوكوندريا تنتج الطاقة في صورة ATP.', 'Mitochondria produce energy as ATP.'],
+    ['ما أطول نهر في العالم؟', 'What is the longest river in the world?', ['النيل', 'nile'], 'النيل أطول أنهار العالم.', 'The Nile is the longest river.'],
+    ['ما الرمز الكيميائي للماء؟', 'What is the chemical formula of water?', ['h2o'], 'الماء رمزه H2O: ذرتا هيدروجين وذرة أكسجين.', 'Water is H2O: two hydrogen atoms and one oxygen.'],
+    ['في أي سنة هبط الإنسان على القمر أول مرة؟', 'In which year did humans first land on the Moon?', ['1969', 'تسعه وستين'], 'الهبوط الأول كان سنة ألف وتسعمئة وتسعة وستين.', 'The first landing was in 1969.'],
+    ['ما ترجمة كلمة كتاب بالإنجليزية؟', 'How do you say book in Arabic?', ['book', 'كتاب'], 'كتاب بالإنجليزية book.', 'Book in Arabic is كتاب.'],
+    ['كم عدد قارات العالم؟', 'How many continents are there?', ['7', 'سبعه', 'سبعة', 'seven'], 'قارات العالم سبع، أكبرها آسيا.', 'There are seven continents; Asia is the largest.'],
+    ['ما القوة التي تجذب الأشياء نحو الأرض؟', 'What force pulls objects toward Earth?', ['الجاذبيه', 'جاذبيه', 'gravity'], 'الجاذبية هي التي تجذب الأشياء نحو الأرض.', 'Gravity pulls objects toward Earth.']
+  ];
+  var FLASH = Object.keys(DICT).filter(function (k) { return k.indexOf(' ') < 0; }).slice(0, 40);
+
+  function getChunks() {
+    try { return (typeof chunks !== 'undefined' && Array.isArray(chunks)) ? chunks : []; }
+    catch (e) { return []; }
+  }
+  function summarizeText(text, en) {
+    var parts = String(text).replace(/\s+/g, ' ').split(/(?<=[.!؟])\s+/)
+      .map(function (s) { return s.trim(); }).filter(function (s) { return s.length > 15; });
+    if (!parts.length) parts = [String(text).slice(0, 300)];
+    var picked = parts.slice(0, 3).join(' ').slice(0, 600);
+    return (en ? 'Summary: ' : 'الملخص: ') + picked;
+  }
+
+  /* ---------- date & time ---------- */
+  function dateAnswer(q, n, en) {
+    var now = new Date();
+    var R = function (ar, e) { return en ? e : ar; };
+    if (/الساعه كام|الوقت كام|كام الساعه|what time|time is it|time now/.test(n)) {
+      var t = now.toLocaleTimeString(en ? 'en-US' : 'ar-EG', { hour: 'numeric', minute: '2-digit' });
+      return R('الساعة دلوقتي ' + t + '.', 'It is ' + t + ' now.');
+    }
+    var offset = null;
+    if (/بكره|tomorrow/.test(n) && /يوم ايه|ايه اليوم|تاريخ|what day|what date/.test(n)) offset = 1;
+    else if (/امبارح|yesterday/.test(n) && /يوم ايه|ايه اليوم|تاريخ|what day|what date/.test(n)) offset = -1;
+    else if (/النهارده|today|تاريخ اليوم|يوم ايه|ايه اليوم|what day|what date/.test(n)) offset = 0;
+    if (offset !== null) {
+      var d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset);
+      var s = d.toLocaleDateString(en ? 'en-US' : 'ar-EG',
+        { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+      return R((offset === 0 ? 'النهارده ' : offset === 1 ? 'بكره ' : 'امبارح كان ') + s + '.',
+               (offset === 0 ? 'Today is ' : offset === 1 ? 'Tomorrow is ' : 'Yesterday was ') + s + '.');
+    }
+    var inDays = n.match(/(?:بعد|in)\s*(\d+)\s*(?:يوم|ايام|days?)/);
+    if (inDays && /يوم|day|تاريخ|date|هيبقي|will/.test(n)) {
+      var d2 = new Date(now.getFullYear(), now.getMonth(), now.getDate() + Number(inDays[1]));
+      var s2 = d2.toLocaleDateString(en ? 'en-US' : 'ar-EG',
+        { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+      return R('بعد ' + inDays[1] + ' يوم هيبقى ' + s2 + '.',
+               'In ' + inDays[1] + ' days it will be ' + s2 + '.');
+    }
+    if (/كام يوم في السنه|days in a year|ايام السنه/.test(n))
+      return R('السنة العادية ثلاثمئة وخمسة وستون يومًا، والسنة الكبيسة ثلاثمئة وستة وستون.',
+               'A normal year has 365 days; a leap year has 366.');
+    if (/كام شهر|months.*year|شهور السنه/.test(n))
+      return R('السنة اثنا عشر شهرًا.', 'A year has twelve months.');
+    return null;
+  }
+
+  /* ---------- fuzzy keyword routing (typo tolerance) ---------- */
+  function editDist(a, b) {
+    var m = a.length, k = b.length, dp = [], i, j;
+    for (i = 0; i <= m; i++) { dp[i] = [i]; }
+    for (j = 0; j <= k; j++) dp[0][j] = j;
+    for (i = 1; i <= m; i++) for (j = 1; j <= k; j++)
+      dp[i][j] = Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1,
+                          dp[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    return dp[m][k];
+  }
+  var FUZZY_KEYS = [
+    ['عاصمه', 'capital'], ['جاذبيه', 'gravity'], ['مذاكره', 'study'],
+    ['برمجه', 'programming'], ['ترجمه', 'translate'], ['نكته', 'joke'],
+    ['هولوجرام', 'hologram'], ['مشروع', 'project'], ['انجليزي', 'english'],
+    ['رياضيات', 'math'], ['تاريخ', 'history'], ['جغرافيا', 'geography']
+  ];
+  function fuzzyFix(n) {
+    var words = n.split(' ');
+    var changed = false;
+    var out = words.map(function (w) {
+      if (w.length < 4) return w;
+      for (var i = 0; i < FUZZY_KEYS.length; i++) {
+        for (var j = 0; j < 2; j++) {
+          var key = FUZZY_KEYS[i][j];
+          if (w === key) return w;
+          var tol = key.length >= 7 ? 2 : 1;
+          if (Math.abs(w.length - key.length) <= tol && editDist(w, key) <= tol) {
+            changed = true; return key;
+          }
+        }
+      }
+      return w;
+    });
+    return changed ? out.join(' ') : null;
+  }
+
+  /* ---------- main expanded handler ---------- */
+  function expanded(q) {
+    var en = isEn(q);
+    var n = norm(q);
+    var R = function (ar, e) { return en ? e : ar; };
+
+    // pending quiz / flashcard reply (short answers only, so new questions pass through)
+    var reveal = /مش عارف|معرفش|الاجابه|قول الاجابه|give up|show.*answer|what.*answer/.test(n);
+    if (S.pendingQuiz && !reveal && /(^|\s)(ما|ايه|كم|كيف|ازاي|ليه|فين|امتي|مين|what|how|why|where|when|who)(\s|$)/.test(n))
+      S.pendingQuiz = null;
+    if (S.pendingQuiz && (reveal || n.split(' ').length <= 6)) {
+      var pq = S.pendingQuiz; S.pendingQuiz = null;
+      var hit = pq.keys.some(function (k) { return n.indexOf(norm(k)) >= 0; });
+      if (hit) return R('صح، أحسنت. ' + pq.whyAr + ' قول اختبرني تاني لو عايز سؤال جديد.',
+                        'Correct, well done. ' + pq.whyEn + ' Say quiz me for another question.');
+      if (reveal) return R('الإجابة: ' + pq.whyAr + ' قول اختبرني لو عايز سؤال تاني.',
+                           'The answer: ' + pq.whyEn + ' Say quiz me for another question.');
+      return R('مش بالضبط. ' + pq.whyAr + ' قول اختبرني لو عايز سؤال تاني.',
+               'Not quite. ' + pq.whyEn + ' Say quiz me for another question.');
+    }
+    if (S.pendingFlash && (reveal || /التالي|next/.test(n))) {
+      var pf = S.pendingFlash; S.pendingFlash = null;
+      if (/التالي|next/.test(n) && !reveal) return flashcard(en);
+      return R('معنى «' + pf + '» بالإنجليزية: ' + DICT[pf] + '. قول بطاقة تانية لو عايز تكمل.',
+               'The meaning of ' + pf + ' is ' + DICT[pf] + '. Say another flashcard to continue.');
+    }
+
+    // voice / playback commands (answer-level only; see header note)
+    if (/كرر|قولها تاني|عيد.*(الكلام|الاجابه)|repeat|say it again/.test(n))
+      return S.last || R('لسه ما جاوبتش على حاجة. اسألني سؤال الأول.',
+                         'I have not answered anything yet. Ask me a question first.');
+    if (/اتكلم.*(ابطا|بشويش|على مهلك)|ابطا شويه|slower|speak slowly|talk slowly/.test(n)) {
+      W.__voiceRate = Math.max(0.6, Math.round((W.__voiceRate - 0.15) * 100) / 100);
+      return R('تمام، هتكلم أبطأ من دلوقتي.', 'Okay, I will speak slower now.');
+    }
+    if (/اتكلم.*اسرع|اسرع شويه|faster|speak faster|talk faster/.test(n)) {
+      W.__voiceRate = Math.min(1.4, Math.round((W.__voiceRate + 0.15) * 100) / 100);
+      return R('تمام، هتكلم أسرع من دلوقتي.', 'Okay, I will speak faster now.');
+    }
+    if (/علي صوتك|ارفع صوتك|louder|volume up/.test(n)) {
+      W.__voiceVol = Math.min(1, Math.round(((W.__voiceVol == null ? 1 : W.__voiceVol) + 0.25) * 100) / 100);
+      return R('عليت الصوت.', 'Volume up.');
+    }
+    if (/وطي صوتك|اخفض صوتك|quieter|volume down|lower.*volume/.test(n)) {
+      W.__voiceVol = Math.max(0.2, Math.round(((W.__voiceVol == null ? 1 : W.__voiceVol) - 0.25) * 100) / 100);
+      return R('وطيت الصوت.', 'Volume down.');
+    }
+    if (/^(اسكت|وقف|stop|be quiet)$/.test(n)) {
+      W.__stopRequested = true;
+      return R('تمام، سكت. اسألني لما تحب.', 'Okay, stopping. Ask me whenever you like.');
+    }
+    // page actions (guarded; no-ops outside the page)
+    if (/افتح الهولوجرام|شغل الهولوجرام|open.*hologram|show.*hologram/.test(n)) {
+      try { var hb = document.getElementById('holoBtn'); if (hb && hb.click) hb.click(); } catch (e) {}
+      return R('فتحت الهولوجرام. حط الهرم الشفاف فوق الشاشة وهتشوفني واقف جواه.',
+               'Hologram opened. Place the transparent pyramid over the screen to see me standing inside.');
+    }
+    if (/ارفع ملف|رفع ملف|upload.*file/.test(n)) {
+      try { var ub = document.getElementById('uploadBtn'); if (ub && ub.click) ub.click(); } catch (e) {}
+      return R('اختر الملف من جهازك، وبعد رفعه اسألني عنه بأي صياغة.',
+               'Choose the file from your device, then ask me about it in any wording.');
+    }
+
+    // live facts: abstain, never invent
+    if (/(سعر|بكام|price|cost).*(ذهب|دولار|يورو|بيتكوين|اسهم|بورصه|gold|dollar|euro|bitcoin|stock)|gold price|dollar price/.test(n))
+      return R('الأسعار دي بتتغير كل يوم ومحتاجة مصدر حي، فمش هخترع رقم. أقدر أشرح لك إيه اللي بيحرك السعر: العرض والطلب والتضخم والأخبار.',
+               'Those prices change daily and need a live source, so I will not invent a number. I can explain what moves them: supply, demand, inflation and news.');
+    if (/(طقس|جو|درجه الحراره|weather|temperature).*(النهارده|بكره|دلوقتي|today|tomorrow|now)|الجو عامل ايه|الطقس عامل/.test(n))
+      return R('الطقس الحي محتاج مصدر مباشر فمش هخترع درجة حرارة. اسألني عن معنى أي مصطلح طقس وأشرحه لك.',
+               'Live weather needs a direct source, so I will not invent a temperature. Ask me what any weather term means.');
+    if (/نتيجه.*(ماتش|مباراه)|match result|score.*(today|match)|اخبار اليوم|اخر الاخبار|latest news|news today/.test(n))
+      return R('دي معلومة لحظية محتاجة مصدر حي، فمش هخترعها. اسألني عن قواعد اللعبة أو أي موضوع ثابت وأجاوبك.',
+               'That is live information needing a direct source, so I will not invent it. Ask me about rules or any stable topic.');
+
+    // personal medical: safe completion
+    if (/(عندي|اشعر ب|حاسس ب).*(الم|وجع|صداع شديد|دوخه|حراره عاليه|نزيف)|i have.*(pain|fever|bleeding)/.test(n))
+      return R('سلامتك. أنا مش بديل عن الطبيب، ولو الأعراض شديدة أو مستمرة راجع طبيب أو طوارئ فورًا. أقدر أشرح معلومات عامة عن الموضوع بس.',
+               'I am not a substitute for a doctor; if symptoms are severe or persistent, see a doctor or emergency care at once. I can only explain general information.');
+
+    // summarize / quiz / flashcards commands
+    if (/لخص|اختصر|ملخص|summar/.test(n)) {
+      var after = q.replace(/^[^:：]*[:：]/, '');
+      if (after !== q && after.trim().length > 120) return summarizeText(after, en);
+      var ch = getChunks();
+      if (ch.length) return summarizeText(ch.slice(0, 4).join(' '), en) + '\n' +
+        (en ? 'Source: your file' : 'المصدر: ملفك');
+      return R('ارفع ملف المحاضرة أو الصق النص بعد كلمة لخص، وأطلع لك أهم نقاطه.',
+               'Upload the lecture file, or paste the text after the word summarize, and I will extract its key points.');
+    }
+    if (/اختبرني|اسالني|quiz me|test me/.test(n)) {
+      var chq = getChunks();
+      if (chq.length && /ملف|محاضره|file|lecture/.test(n)) {
+        var chunk = chq[S.quizIdx % chq.length]; S.quizIdx++;
+        return (en ? 'Question from your file: explain this part in your own words: '
+                   : 'سؤال من ملفك: اشرح الجزء ده بكلامك: ') + chunk.slice(0, 220);
+      }
+      var item = QUIZ[S.quizIdx % QUIZ.length]; S.quizIdx++;
+      S.pendingQuiz = { keys: item[2], whyAr: item[3], whyEn: item[4] };
+      return (en ? item[1] : item[0]) + R(' جاوب، أو قول مش عارف وأقولك الإجابة.',
+                                         ' Answer, or say I give up and I will tell you.');
+    }
+    if (/بطاقه|بطاقات|فلاش|flashcard/.test(n)) return flashcard(en);
+
+    // help / abilities (richer than the old generic)
+    if (/مساعده|تقدر تعمل ايه|بتعمل ايه|امكانياتك|what can you do|help me|your abilities/.test(n))
+      return R('أقدر: أجاوب من ملفك مع المصدر، أشرح المشروع، أحسب وأحل مسائل، أحول وحدات، أقول عواصم ومعلومات عامة، أترجم كلمات عربي وإنجليزي، ألخص، أختبرك، أعمل بطاقات مراجعة، أقول نكتة أو كلمة تشجيع، وأتكلم أبطأ أو أسرع وأعلى أو أوطى. اسألني بأي صياغة.',
+               'I can: answer from your file with the source, explain the project, calculate and solve word problems, convert units, give capitals and general knowledge, translate Arabic and English words, summarize, quiz you, make flashcards, tell a joke or motivate you, and speak slower, faster, louder or quieter. Ask in any wording.');
+
+    // jokes / motivation / tips
+    if (/نكته|اضحكني|joke|make me laugh/.test(n)) {
+      var j = en ? JOKES_EN[S.joke % JOKES_EN.length] : JOKES_AR[S.joke % JOKES_AR.length];
+      S.joke++; return j;
+    }
+    if (/شجعني|حفزني|motivat|encourage me|كلمه تشجيع/.test(n)) {
+      var mo = en ? QUOTES_EN[S.quote % QUOTES_EN.length] : QUOTES_AR[S.quote % QUOTES_AR.length];
+      S.quote++; return mo;
+    }
+    if (/نصيحه مذاكره|study tip|نصيحه للدراسه/.test(n)) {
+      var tp = en ? TIPS_EN[S.tip % TIPS_EN.length] : TIPS_AR[S.tip % TIPS_AR.length];
+      S.tip++; return tp;
+    }
+
+    // specific engines
+    var out;
+    if ((out = dateAnswer(q, n, en))) return out;
+    if ((out = translateAnswer(q, n, en))) return out;
+    if ((out = capitalAnswer(q, n, en))) return out;
+    if ((out = unitAnswer(q, n, en))) return out;
+    if ((out = mathAnswer(q, n, en))) return out;
+
+    // file/project questions belong to the previous engine first
+    var fileish = /ملف|محاضره|مشروع|فريق|هولوجرام|افاتار|file|lecture|project|team|hologram|avatar|cogitolearn/.test(n);
+    if (!fileish) {
+      for (var i = 0; i < KB2.length; i++) {
+        if (KB2[i][0].test(n))
+          return (en ? KB2[i][2] : KB2[i][1]) + '\n' + (en ? 'Source: general knowledge' : 'المصدر: معرفة عامة');
+      }
+    }
+    return null;
+  }
+  function flashcard(en) {
+    var w = FLASH[S.flashIdx % FLASH.length]; S.flashIdx++;
+    S.pendingFlash = w;
+    return en ? 'Flashcard: what does "' + DICT[w] + '" mean in Arabic? Say: I give up, for the answer, or next.'
+              : 'بطاقة مراجعة: ما معنى كلمة «' + w + '» بالإنجليزية؟ قول مش عارف للإجابة، أو التالي لبطاقة جديدة.';
+  }
+
+  var WEAK = /قولي الجزء بالضبط|Tell me the exact part|أقرب جزء في ملفك|Closest part in your file/;
+  function patchedAnswer(q) {
+    q = String(q || '').trim();
+    if (!q) return 'اسأل سؤالًا أولًا.';
+    var en = isEn(q);
+    var out = null;
+    try { out = expanded(q); } catch (e) { out = null; }
+    if (!out && prevAnswer) {
+      try { out = prevAnswer(q); } catch (e) { out = null; }
+      if (out && WEAK.test(out)) {
+        // typo-tolerant retry through the expanded engine
+        var fixed = fuzzyFix(norm(q));
+        if (fixed) { try { out = expanded(fixed) || out; } catch (e) {} }
+      }
+      // quality gate: a project-sourced chunk answering a question with no
+      // project/file signal is a semantic false positive, not an answer
+      var projectish = /مشروع|فريق|هولوجرام|افاتار|ملف|محاضره|طالب|بيفيد|فايده|خدمات|مكونات|تقنيات|نتائج|مساهمه|مشكله|اختبار|مراجعه|اتقان|منصه|نظام|project|team|student|benefit|service|component|result|problem|solution|hologram|avatar|lecture|file|cogitolearn/.test(norm(q));
+      if (out && /(المصدر: المشروع|Source: project)\s*$/.test(out.trim()) && !projectish)
+        out = 'قولي الجزء بالضبط'; // routes into the honest fallback below
+      if (out && WEAK.test(out)) {
+        out = en
+          ? 'I do not have a certain answer for that yet, and I will not invent one. Try asking about the project, your uploaded file, a calculation, a capital, a translation, or a science topic, or rephrase it in simpler words.'
+          : 'معنديش إجابة مؤكدة عن ده لسه، ومش هخترع إجابة. جرب تسأل عن المشروع، أو ملفك المرفوع، أو عملية حسابية، أو عاصمة دولة، أو ترجمة كلمة، أو موضوع علمي، أو أعد صياغة السؤال بكلمات أبسط.';
+      }
+    }
+    if (!out) out = en ? 'Ask me in any wording and I will explain it step by step.'
+                       : 'اسألني بأي صياغة وأشرح لك خطوة خطوة.';
+    if (!/كرر|repeat|قولها تاني/.test(norm(q))) S.last = out;
+    try { W.__lastAnswer = out; } catch (e) {}
+    return out;
+  }
+
+  try { answer = patchedAnswer; } catch (e) { /* spliced in a scope without answer */ }
+  W.__answerPatch = patchedAnswer;
+  try {
+    if (W.__avatarTest) W.__avatarTest.answer = patchedAnswer;
+  } catch (e) {}
+})();
 
 </script></body></html>
