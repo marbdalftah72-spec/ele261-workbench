@@ -317,7 +317,7 @@ async function speak(text,isGreeting=false){const __g=++window.__speakGen;window
   let finished=false;
   const done=()=>{if(finished)return;finished=true;speaking=false;stopMove();
     $('status').textContent=listening?'بستمع…':'جاهز';window.__resumeAt=Date.now()+700;if(listening)setTimeout(()=>{if(!speaking)startRec()},700)};
-  const en=/[a-z]/i.test(text)&&!/[\u0600-\u06ff]/.test(text),lang=en?'en-US':'ar-EG';
+  const en=window.__speakLangHint?window.__speakLangHint==='en':(/[a-z]/i.test(text)&&!/[\u0600-\u06ff]/.test(text)),lang=en?'en-US':'ar-EG';
   const key=isGreeting?(en?'engreet':'greet'):audioKeyFor(text); window.__lastAudioKey=key;
   if(key&&AUDIO[key]){playEmbedded(key,done,()=>{pendingSpeech={text,isGreeting};done()});return}
   ttsSpeak(text,lang,done);
@@ -331,12 +331,12 @@ async function speak(text,isGreeting=false){const __g=++window.__speakGen;window
    Google female fallback REMOVED. If Edge is unreachable: device male voice only. */
 const EDGE_TOKEN='6A5AA1D4EAFF4E9FB37E23D68491D6F4';
 const EDGE_VOICE={'ar':{name:'ar-EG-ShakirNeural',lang:'ar-EG'},'en':{name:'en-US-ChristopherNeural',lang:'en-US'}};
-const __edgeCache=new Map();let __edgeDown=false;
+const __edgeCache=new Map();let __edgeDownUntil=0;
 async function __edgeGec(){let ticks=(Date.now()/1000+11644473600)*1e7;ticks-=ticks%3e9;
   const buf=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(String(Math.floor(ticks))+EDGE_TOKEN));
   return [...new Uint8Array(buf)].map(b=>b.toString(16).padStart(2,'0')).join('').toUpperCase();}
 function __escXml(s){return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&apos;')}
-async function edgeSynth(text,tl){if(__edgeDown)throw new Error('edge down');
+async function edgeSynth(text,tl){if(Date.now()<__edgeDownUntil)throw new Error('edge cooldown');
   const cacheKey=tl+'|'+text;
   if(__edgeCache.has(cacheKey))return __edgeCache.get(cacheKey);
   const v=EDGE_VOICE[tl],id=crypto.randomUUID().replaceAll('-','');
@@ -344,7 +344,7 @@ async function edgeSynth(text,tl){if(__edgeDown)throw new Error('edge down');
     +'&ConnectionId='+id+'&Sec-MS-GEC='+(await __edgeGec())+'&Sec-MS-GEC-Version=1-143.0.3650.75';
   const blob=await new Promise((resolve,reject)=>{
     const ws=new WebSocket(url);ws.binaryType='arraybuffer';const chunks=[];
-    const to=setTimeout(()=>{try{ws.close()}catch(e){}__edgeDown=true;reject(new Error('edge timeout'))},9000);
+    const to=setTimeout(()=>{try{ws.close()}catch(e){}__edgeDownUntil=Date.now()+30000;reject(new Error('edge timeout'))},9000);
     ws.onopen=()=>{const ts=new Date().toISOString();
       ws.send('X-Timestamp:'+ts+'\r\nContent-Type:application/json; charset=utf-8\r\nPath:speech.config\r\n\r\n'
         +'{"context":{"synthesis":{"audio":{"metadataoptions":{"sentenceBoundaryEnabled":"false","wordBoundaryEnabled":"false"},"outputFormat":"audio-24khz-48kbitrate-mono-mp3"}}}}');
@@ -354,7 +354,7 @@ async function edgeSynth(text,tl){if(__edgeDown)throw new Error('edge down');
     ws.onmessage=e=>{if(typeof e.data==='string'){if(e.data.includes('Path:turn.end')){clearTimeout(to);try{ws.close()}catch(x){}
         const b=new Blob(chunks,{type:'audio/mpeg'});b.size>500?resolve(b):reject(new Error('edge empty'));}}
       else{const dv=new DataView(e.data);const hlen=dv.getUint16(0);chunks.push(e.data.slice(2+hlen));}};
-    ws.onerror=()=>{clearTimeout(to);__edgeDown=true;reject(new Error('edge ws error'))};
+    ws.onerror=()=>{clearTimeout(to);__edgeDownUntil=Date.now()+30000;reject(new Error('edge ws error'))};
   });
   __edgeCache.set(cacheKey,blob);return blob;
 }
@@ -683,7 +683,7 @@ window.COGITO_VOICE_FIX={googleFemaleRemoved:true,arabic:'ar-EG-ShakirNeural',en
  let denied=false;window.addEventListener('error',()=>{});
  document.addEventListener('pointerdown',()=>{if(denied)return;},true);
 })();
-</script></body> (after the existing scripts),
+</script><script>/* CogitoLearn expansion patch — script wrapper repaired in APIv2 (in improved50 this code was raw text after the closing body tag and never ran). (after the existing scripts),
    or splice at the end of the last script. It wraps the existing global answer():
    new specific handlers run first, everything else (project KB, uploaded-file
    semantic search) is delegated to the previous answer() unchanged.
@@ -1539,6 +1539,342 @@ window.COGITO_VOICE_FIX={googleFemaleRemoved:true,arabic:'ar-EG-ShakirNeural',en
   try {
     if (W.__avatarTest) W.__avatarTest.answer = patchedAnswer;
   } catch (e) {}
+})();
+
+</script><script>
+/* ===== CogitoLearn APIv2 layer (2026-12-17) =====
+   Multi-API automatic fallback client + language matching + stable male voice.
+   - The page holds NO API keys. It only calls a configurable proxy endpoint
+     (Cloudflare Worker, see worker.js) which tries Gemini -> Groq ->
+     OpenRouter -> Cloudflare Workers AI server-side.
+   - Endpoint resolution order: ?api=<url> query param, then localStorage
+     "cogito.apiUrl", then window.COGITO_API_URL preset below (empty = local only).
+     The settings row at the bottom of the page saves it without editing code.
+   - Language: Arabic question -> Arabic answer + Arabic male voice;
+     English question -> English answer + English male voice. An explicit
+     "answer in English / رد بالإنجليزي" (or Arabic) instruction wins.
+   - Uploaded-file chunks most relevant to the question are sent as evidence
+     and prioritized by the proxy; project facts are sent for project questions.
+   - Any API failure / timeout / empty or wrong-language answer falls back to
+     the existing local answer engine. Commands (greeting, volume, repeat,
+     quiz, summary of the file, time/date, live-price guard) stay local/instant.
+   - Voice: one fixed male voice per language, same pitch/rate both languages
+     (Edge ar-EG-ShakirNeural / en-US-ChristopherNeural, pitch -30Hz, rate -4%;
+     device fallback is known-male-only, pitch 0.55, rate 0.82). No female
+     fallback anywhere; if no known male device voice exists, the embedded
+     cloned clip plays instead of a female/unnamed voice. */
+(function () {
+  'use strict';
+  var W = window;
+
+  /* ---------- endpoint config (URL only, never a key) ---------- */
+  W.COGITO_API_URL = W.COGITO_API_URL || ''; // preset after deploying worker.js, or use settings row / ?api=
+  function validEndpoint(u) {
+    u = String(u || '').trim();
+    if (!u) return '';
+    try {
+      var url = new URL(u);
+      if (url.protocol === 'https:') return url.href;
+      if (url.protocol === 'http:' && /^(localhost|127\.0\.0\.1)$/.test(url.hostname)) return url.href;
+    } catch (e) {}
+    return '';
+  }
+  function getEndpoint() {
+    try {
+      var q = new URLSearchParams(location.search).get('api');
+      if (q) { var v = validEndpoint(q); if (v) { try { localStorage.setItem('cogito.apiUrl', v); } catch (e) {} return v; } }
+    } catch (e) {}
+    try { var s = validEndpoint(localStorage.getItem('cogito.apiUrl')); if (s) return s; } catch (e) {}
+    return validEndpoint(W.COGITO_API_URL);
+  }
+  function setEndpoint(u) {
+    var v = validEndpoint(u);
+    try { if (v) localStorage.setItem('cogito.apiUrl', v); else localStorage.removeItem('cogito.apiUrl'); } catch (e) {}
+    return v;
+  }
+
+  /* ---------- language matching ---------- */
+  function detectLang(text) {
+    var s = String(text || '');
+    var ar = (s.match(/[\u0600-\u06FF]/g) || []).length;
+    var la = (s.match(/[A-Za-z]/g) || []).length;
+    if (!ar && !la) {
+      var sel = document.getElementById('lang');
+      return sel && sel.value === 'en-US' ? 'en' : 'ar';
+    }
+    return ar >= 2 && ar >= la * 0.3 ? 'ar' : 'en'; // Arabic question w/ English terms stays Arabic
+  }
+  function explicitLang(text) {
+    var s = String(text || '');
+    if (/(answer|reply|respond|speak)\s+(in|using)\s+(english|en\b)|بالإنجليزي|بالانجليزي|بالإنجليزية|بالانجليزية/i.test(s)) return 'en';
+    if (/(answer|reply|respond|speak)\s+(in|using)\s+(arabic|ar\b)|بالعربي|بالعربية|بالعربيه/i.test(s)) return 'ar';
+    return null;
+  }
+  function targetLang(q) { return explicitLang(q) || detectLang(q); }
+  function answerLangOk(answer, lang) {
+    var ar = (String(answer).match(/[\u0600-\u06FF]/g) || []).length;
+    var la = (String(answer).match(/[A-Za-z]/g) || []).length;
+    if (ar + la < 12) return true;
+    return lang === 'ar' ? ar >= la * 0.5 : la >= ar * 2;
+  }
+
+  /* ---------- stable single male voice ---------- */
+  W.COGITO_VOICE = {
+    arabic: 'ar-EG-ShakirNeural', english: 'en-US-ChristopherNeural',
+    edgePitch: '-30Hz', edgeRate: '-4%',
+    devicePitch: 0.55, deviceRate: 0.82, femaleFallback: false
+  };
+  // Cache the chosen device male voice per language so it never flips mid-session.
+  var _origPickVoice = (typeof pickVoice === 'function') ? pickVoice : null;
+  var _voiceCache = {};
+  if (_origPickVoice) {
+    pickVoice = async function (lang) {
+      var cached = _voiceCache[lang];
+      if (cached) {
+        try {
+          var vs = speechSynthesis.getVoices();
+          if (!vs.length || vs.indexOf(cached) >= 0) return cached;
+        } catch (e) { return cached; }
+      }
+      var v = await _origPickVoice(lang);
+      if (v) _voiceCache[lang] = v;
+      return v; // null when no known male voice: caller plays embedded clip, never female
+    };
+  }
+  // speak() with an explicit language hint, so a mixed-script answer is still
+  // read by the matching male voice (original speak() line reads the hint).
+  var _origSpeak = (typeof speak === 'function') ? speak : null;
+  if (_origSpeak) {
+    speak = function (text, isGreeting, lang) {
+      W.__speakLangHint = (lang === 'ar' || lang === 'en') ? lang : detectLang(text);
+      var p = _origSpeak(text, isGreeting);
+      W.__speakLangHint = null;
+      return p;
+    };
+  }
+
+  /* ---------- evidence: uploaded file first, project facts when relevant ---------- */
+  function buildEvidence(q) {
+    var parts = [], usedFile = false, srcName = '';
+    try {
+      if (typeof chunks !== 'undefined' && Array.isArray(chunks) && chunks.length &&
+          typeof scoreList === 'function') {
+        var ranked = scoreList(q, chunks).filter(function (r) { return r[1] > 0; }).slice(0, 5);
+        var text = '';
+        for (var i = 0; i < ranked.length; i++) {
+          var c = String(ranked[i][2]);
+          if (text.length + c.length > 7000) break;
+          text += (text ? '\n' : '') + c;
+        }
+        if (text) {
+          srcName = (typeof sourceName !== 'undefined' && sourceName) || 'uploaded file';
+          parts.push('[Uploaded file evidence — prioritize this]\n' + text);
+          usedFile = true;
+        }
+      }
+    } catch (e) {}
+    try {
+      var projectish = /مشروع|فريق|هولوجرام|افاتار|أفاتار|ملف|محاضره|محاضرة|خدمات|مكونات|تقنيات|نتائج|project|team|hologram|avatar|lecture|file|cogitolearn/i.test(q);
+      if (projectish && typeof project !== 'undefined' && typeof scoreList === 'function') {
+        var pr = scoreList(q, project).filter(function (r) { return r[1] > 0; }).slice(0, 3);
+        var ptext = pr.map(function (r) { return String(r[2][0]); }).join('\n');
+        if (ptext) parts.push('[CogitoLearn project facts]\n' + ptext);
+        if (!srcName && ptext) srcName = 'project';
+      }
+    } catch (e) {}
+    return { evidence: parts.join('\n\n'), sourceName: srcName, usedFile: usedFile };
+  }
+
+  /* ---------- API client: timeout + one fast-failure retry ---------- */
+  async function askApi(endpoint, payload) {
+    var started = Date.now();
+    for (var attempt = 0; attempt < 2; attempt++) {
+      var ctl = ('AbortController' in W) ? new AbortController() : null;
+      var timer = ctl ? setTimeout(function () { ctl.abort(); }, 22000) : null;
+      try {
+        var res = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+          signal: ctl ? ctl.signal : undefined
+        });
+        if (timer) clearTimeout(timer);
+        if (!res.ok) throw new Error('proxy http ' + res.status);
+        var data = await res.json();
+        if (!data || typeof data.answer !== 'string' || !data.answer.trim()) return null;
+        return data;
+      } catch (e) {
+        if (timer) clearTimeout(timer);
+        // Retry once only on a fast network failure; a slow timeout goes
+        // straight to the local fallback so the avatar never hangs silent.
+        if (attempt === 0 && Date.now() - started < 3000) {
+          await new Promise(function (r) { setTimeout(r, 700); });
+          continue;
+        }
+        return null;
+      }
+    }
+    return null;
+  }
+  function cleanAnswer(a) {
+    return String(a || '')
+      .replace(/\*\*([^*]+)\*\*/g, '$1')
+      .replace(/^#{1,6}\s+/gm, '')
+      .replace(/`([^`]+)`/g, '$1')
+      .trim();
+  }
+
+  /* ---------- routing: commands stay local, everything else may use API ---------- */
+  var LOCAL_ONLY = /^(السلام عليكم|سلام عليكم|اهلا|أهلا|مرحبا|هلو|هالو|hello|hi|hey|شكرا|تسلم|thank|مع السلامه|باي|bye|goodbye|ازيك|عامل ايه|كيف حالك|how are you|صوت اعلى|صوت اوطى|louder|quieter|كرر|repeat|قولها تاني|اختبرني|اختبار|quiz me|بطاقه|بطاقات|فلاش|flashcard|الساعه كام|كام الساعه|what time|النهارده يوم ايه|what day|what date)/i;
+  var SUMMARIZE = /تلخيص|لخص|ملخص|summar/i;
+  var LIVE_PRICE = /(ذهب|عيار|جرام|فضه|فضة|نفط|دولار|gold|silver|oil)/i;
+  var PRICE_ASK = /(بكام|كام|سعر|عامل|price|cost|how much|النهارده|النهاردة|today)/i;
+
+  var _seq = 0;
+  async function askV2(q) {
+    q = String(q || '').trim();
+    if (!q) return;
+    var mySeq = ++_seq;
+    var last = W.__turns && W.__turns[W.__turns.length - 1];
+    if (last && /^(ليه|ازاي|إزاي|اشرح اكثر|اشرح أكثر|مثال|كمان|why|how|example|more)/i.test(q)) {
+      q = last.q + ' ' + q;
+    }
+    var lang = targetLang(q);
+    var endpoint = getEndpoint();
+    var hasFile = false;
+    try { hasFile = typeof chunks !== 'undefined' && Array.isArray(chunks) && chunks.length > 0; } catch (e) {}
+    var localOnly = !endpoint || LOCAL_ONLY.test(q) || ((SUMMARIZE.test(q) || /اختبار|quiz/i.test(q)) && hasFile);
+    var a = null, provider = 'local';
+
+    if (LIVE_PRICE.test(q) && PRICE_ASK.test(q)) {
+      // No live source in local engine or proxy: never invent a price.
+      a = lang === 'en'
+        ? 'A live price needs a dated live source, so I will not invent a number. Send me a source or a photo with the price and date and I will calculate from it.'
+        : 'السعر اللحظي محتاج مصدر حي مؤرخ، فمش هخترع رقم. ابعت مصدر أو صورة بالسعر والتاريخ وأحسب لك منه.';
+      localOnly = true;
+    }
+
+    if (!a && !localOnly) {
+      try { if (typeof stopRec === 'function') stopRec(false); } catch (e) {}
+      var ansEl = document.getElementById('ans');
+      var stEl = document.getElementById('status');
+      if (ansEl) ansEl.textContent = lang === 'en' ? 'Thinking…' : 'بفكّر في الإجابة…';
+      if (stEl) stEl.textContent = lang === 'en' ? 'Thinking…' : 'بفكّر…';
+      var ev = buildEvidence(q);
+      var history = (W.__turns || []).slice(-4).map(function (t) {
+        return { q: String(t.q).slice(0, 500), a: String(t.a).slice(0, 800) };
+      });
+      var data = await askApi(endpoint, {
+        question: q, lang: lang,
+        evidence: ev.evidence, sourceName: ev.sourceName, history: history
+      });
+      if (mySeq !== _seq) return; // a newer question superseded this one
+      if (data && answerLangOk(data.answer, lang)) {
+        a = cleanAnswer(data.answer);
+        provider = data.provider || 'api';
+        if (ev.usedFile && ev.sourceName && a.indexOf(ev.sourceName) < 0 &&
+            !/not (in|found in) (the|your) file|مش موجود في الملف|غير موجود في الملف/i.test(a)) {
+          a += '\n' + (lang === 'en' ? 'Source: ' : 'المصدر: ') + ev.sourceName;
+        }
+      }
+      // else: fall through to local fallback below
+    }
+
+    if (!a) {
+      try { a = answer(q); } catch (e) { a = null; }
+      provider = 'local-fallback';
+      if (!a) {
+        a = lang === 'en'
+          ? 'I do not have a certain answer for that yet, and I will not invent one. Rephrase it in simpler words, or upload a file about it.'
+          : 'معنديش إجابة مؤكدة عن ده لسه، ومش هخترع إجابة. أعد صياغة السؤال بكلمات أبسط، أو ارفع ملف عنه.';
+      }
+    }
+    if (mySeq !== _seq) return;
+    W.__lastProvider = provider;
+    W.__turns = W.__turns || [];
+    W.__turns.push({ q: q, a: a });
+    if (W.__turns.length > 8) W.__turns.shift();
+    var ansEl2 = document.getElementById('ans');
+    if (ansEl2) ansEl2.textContent = a;
+    var spoken = a.replace(/https?:\/\/\S+/g, '')
+      .split('\n').filter(function (l) { return !/^(المصدر|Source):/.test(l.trim()); })
+      .join(' ').trim();
+    speak(spoken || a, false, lang);
+  }
+  if (typeof ask === 'function') ask = askV2;
+  try { if (W.__avatarTest) W.__avatarTest.ask = askV2; } catch (e) {}
+
+  /* ---------- settings row: paste worker URL, no code edit, no keys ---------- */
+  function buildSettings() {
+    var main = document.querySelector('main');
+    if (!main || document.getElementById('apiBox')) return;
+    var box = document.createElement('details');
+    box.id = 'apiBox';
+    box.style.cssText = 'margin-top:10px;background:#101010;border-radius:14px;padding:10px 14px;font-size:14px';
+    var sum = document.createElement('summary');
+    sum.textContent = 'ربط الذكاء الاصطناعي (API)';
+    sum.style.cursor = 'pointer';
+    var row = document.createElement('div');
+    row.className = 'row';
+    var input = document.createElement('input');
+    input.id = 'apiUrl';
+    input.type = 'url';
+    input.dir = 'ltr';
+    input.placeholder = 'https://cogitolearn-answer.<account>.workers.dev';
+    input.setAttribute('aria-label', 'رابط وسيط الذكاء الاصطناعي');
+    input.style.flex = '1';
+    input.value = getEndpoint();
+    var save = document.createElement('button');
+    save.textContent = 'حفظ';
+    var note = document.createElement('div');
+    note.id = 'apiNote';
+    note.style.cssText = 'margin-top:6px;color:#9fd0a5;overflow-wrap:anywhere';
+    function showNote() {
+      var ep = getEndpoint();
+      note.textContent = ep
+        ? 'متصل بالوسيط: يجاوب أي سؤال، ولو وقع يرجع للإجابة المحلية. المفاتيح في الوسيط بس، مش في الصفحة.'
+        : 'مش متصل: الإجابة محلية بس. الصق رابط الوسيط بعد نشره.';
+      note.style.color = ep ? '#9fd0a5' : '#ffd28a';
+    }
+    save.onclick = async function () {
+      var v = setEndpoint(input.value);
+      input.value = v;
+      showNote();
+      if (!v) return;
+      note.textContent = 'بختبر الاتصال بالوسيط…';
+      try {
+        var res = await fetch(v, { method: 'GET' });
+        var data = await res.json();
+        if (data && data.ok) {
+          var on = Object.keys(data.providers || {}).filter(function (k) { return data.providers[k]; });
+          note.textContent = 'الوسيط شغال. المزودون المفعّلون: ' + (on.length ? on.join(' ← ') : 'لا يوجد — ضيف المفاتيح في الوسيط');
+          note.style.color = on.length ? '#9fd0a5' : '#ff9d9d';
+        } else { showNote(); }
+      } catch (e) {
+        note.textContent = 'مش قادر أوصل للوسيط بالرابط ده. اتأكد إنه منشور والرابط صح.';
+        note.style.color = '#ff9d9d';
+      }
+    };
+    row.appendChild(input);
+    row.appendChild(save);
+    box.appendChild(sum);
+    box.appendChild(row);
+    box.appendChild(note);
+    main.appendChild(box);
+    showNote();
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', buildSettings);
+  else buildSettings();
+
+  W.COGITO_API = {
+    version: 'v2',
+    getEndpoint: getEndpoint,
+    setEndpoint: setEndpoint,
+    detectLang: detectLang,
+    targetLang: targetLang,
+    ask: askV2,
+    chain: 'gemini -> groq -> openrouter -> workersai -> local'
+  };
 })();
 
 </script></body></html>
