@@ -2353,8 +2353,7 @@ window.COGITO_V4={defaultArabic:true,chromeSR:true,answerWatchdog:true};
    transient activation expired and Chrome Android blocks Audio.play();
    speechSynthesis fallback also stalls unprimed. Fix: unlock ONE persistent
    audio element + speechSynthesis inside the first real gesture, reuse that
-   element for every spoken blob, resume synth while speaking, and if play is
-   still blocked show a big tap-to-hear button that replays the answer. */
+   element for every spoken blob and resume synth while speaking. */
 (function(){
 'use strict';
 var SILENT='data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQAAAAA=';
@@ -2384,22 +2383,8 @@ function unlock(){
 });
 /* keep Android speechSynthesis from pausing mid-answer */
 setInterval(function(){try{if(window.speechSynthesis&&speechSynthesis.speaking&&speechSynthesis.paused)speechSynthesis.resume();}catch(e){}},1000);
-/* if play() is still blocked, offer one-tap replay of the written answer */
-var btn=document.createElement('button');
-btn.textContent='🔊 اسمع الإجابة';btn.style.cssText='display:none;position:fixed;left:50%;transform:translateX(-50%);bottom:96px;z-index:9999;font-size:22px;padding:16px 28px;border-radius:999px;border:0;background:#0b7285;color:#fff;box-shadow:0 6px 24px rgba(0,0,0,.35)';
-document.body.appendChild(btn);
-btn.addEventListener('click',function(){btn.style.display='none';unlock();
-  var t=(document.getElementById('ans')||{}).textContent||'';
-  t=t.trim();if(t&&typeof speak==='function')speak(t,false,/[\u0600-\u06ff]/.test(t)?'ar':'en');});
-var origPlay=HTMLMediaElement.prototype.play;
-HTMLMediaElement.prototype.play=function(){
-  var el=this,r=origPlay.apply(el,arguments);
-  if(r&&r.catch)r.catch(function(err){
-    if(el===voiceEl&&err&&err.name==='NotAllowedError'){btn.style.display='block';}
-  });
-  return r;
-};
-window.COGITO_V5={audioUnlock:true,persistentVoiceElement:true,tapToHearFallback:true};
+/* v19: no hear-answer button in any layer; speech is automatic (v8). */
+window.COGITO_V5={audioUnlock:true,persistentVoiceElement:true,tapToHearFallback:false};
 })();
 </script>
 <script>
@@ -2847,12 +2832,13 @@ try{if(window.__avatarTest)window.__avatarTest.ask=ask;}catch(e){}
    but their competing Google recognizer, ask wrappers and speak paths are
    disabled here. Arabic is the opening default; selector can switch to EN/auto.
    Voice in (silent getUserMedia + Whisper) -> answer in same language ->
-   spoken aloud (Edge male voice, device male fallback, tap-to-hear last resort).
+   spoken aloud AUTOMATICALLY (Edge male voice; if it fails, device male
+   voice speaks at once). NO hear-answer button, no tap needed to hear.
    No API box, no voice-test button, no canned "heard you" clip. */
 (function(){
 'use strict';
 var WORKER='https://cogitolearn-answer.marbdalftah72.workers.dev';
-var VERSION='v18-20261218-onevoice';
+var VERSION='v19-20261218-autospeak-nobutton';
 
 /* kill competing recognizers / UI */
 try{if(rec){var _r=rec;rec=null;_r.onend=null;_r.onerror=null;_r.onresult=null;try{_r.abort()}catch(e){}}}catch(e){}
@@ -2915,15 +2901,9 @@ function unlock8(){
  document.addEventListener(ev,unlock8,{passive:true,capture:true});});
 setInterval(function(){try{if(window.speechSynthesis&&speechSynthesis.speaking&&speechSynthesis.paused)speechSynthesis.resume()}catch(e){}},700);
 
-var hearBtn=document.createElement('button');
-hearBtn.textContent='🔊 اسمع الإجابة';
-hearBtn.style.cssText='display:none;position:fixed;left:50%;transform:translateX(-50%);bottom:96px;z-index:9999;font-size:22px;padding:16px 28px;border-radius:999px;border:0;background:#0b7285;color:#fff;box-shadow:0 6px 24px rgba(0,0,0,.35)';
-document.body.appendChild(hearBtn);
-hearBtn.addEventListener('click',function(){
- hearBtn.style.display='none';unlock8();
- var t=clean8(($('ans')||{}).textContent||'');
- if(t)speak8(t,false,langOfText(t));
-});
+/* v19: NO hear-answer button ever. Remove any left by older layers. */
+try{document.querySelectorAll('button').forEach(function(b){
+ if((b.textContent||'').indexOf('اسمع الإجابة')>=0)b.remove();});}catch(e){}
 
 function parts8(text){
  var out=[],rest=text,first=true;
@@ -2953,10 +2933,7 @@ function playBlob8(blob,gen){
   setTimeout(function(){finish(voiceEl.currentTime>0.2)},45000);
   if(gen!==speakGen8){finish(false);return}
   var p=voiceEl.play();
-  if(p&&p.catch)p.catch(function(err){
-   if(err&&err.name==='NotAllowedError')hearBtn.style.display='block';
-   finish(false);
-  });
+  if(p&&p.catch)p.catch(function(err){finish(false);});
  });
 }
 async function speak8(text,isGreeting,langHint){
@@ -2971,13 +2948,33 @@ async function speak8(text,isGreeting,langHint){
  speaking=true;speakingSince=Date.now();try{stopRec8(false)}catch(e){}
  status8('بيتكلم…');
  var finished=false,fellBack8=false;
+ var realDone=function(){
+  if(finished||gen!==speakGen8)return;finished=true;
+  clearTimeout(watchdog);clearTimeout(hardCap);
+  speaking=false;window.__busy=false;window.__resumeAt=Date.now()+500;
+  try{stopMove()}catch(e){}
+  status8(listening?'🔴 سامعك — اتكلم دلوقتي':'جاهز',!!listening);
+  if(listening)setTimeout(function(){if(!speaking&&!window.__busy)startRec8()},500);
+ };
  var fallbackSpeak=function(fromText){
   if(fellBack8||finished||gen!==speakGen8)return;fellBack8=true;
   try{voiceEl.pause()}catch(e){}
-  /* ONE locked voice only: never switch to device/server/Google voice.
-     Hear button retries the same locked voice. */
-  pending8={text:fromText||text,lang:lang};hearBtn.style.display='block';realDone()};
- var realDone=function(){clearTimeout(watchdog);done()};
+  /* v19: speak AUTOMATICALLY, no button, no tap. Edge failed/blocked ->
+     device male voice speaks the rest at once, and stays the session
+     voice (fast + one voice) instead of retrying dead Edge each answer. */
+  window.__edgeDead8=true;window.__voiceMode8='device-auto';
+  var rest=fromText||text;status8('بيتكلم…');
+  try{
+   deviceSpeak(rest,lang==='en'?'en-US':'ar-EG',function(){realDone()});
+   setTimeout(function(){
+    if(finished||gen!==speakGen8)return;
+    if(!(window.speechSynthesis&&(speechSynthesis.speaking||speechSynthesis.pending))){
+     /* synth blocked by autoplay policy: queue for automatic replay on
+        the next touch anywhere (still no button) and reopen the mic */
+     pending8={text:rest,lang:lang};realDone();}
+   },2600);
+  }catch(e){pending8={text:rest,lang:lang};realDone()}
+ };
  var watchdog=setTimeout(function(){
   if(finished||gen!==speakGen8)return;
   var audible=!voiceEl.paused||(window.speechSynthesis&&speechSynthesis.speaking);
@@ -2990,7 +2987,6 @@ async function speak8(text,isGreeting,langHint){
   try{voiceEl.pause()}catch(e){}
   realDone();
  },Math.min(60000,15000+text.length*160));
- var _rd=realDone;realDone=function(){clearTimeout(hardCap);_rd()};
  try{
   var parts=parts8(text),tl=lang;
   var serverSynth=function(t){
@@ -3008,12 +3004,13 @@ async function speak8(text,isGreeting,langHint){
    if(i>=parts.length)return null;
    var ck=tl+'|'+parts[i];
    if(window.__ttsCache[ck])return Promise.resolve(window.__ttsCache[ck]);
-   /* ONE locked voice: Edge ar-EG-ShakirNeural / en-US-ChristopherNeural,
-      fixed pitch/rate every answer. No server/Google/device race (that made
-      each answer a different person; server voice also took 6-13s).
-      Failure retries the SAME voice once. */
-   var tryEdge=function(){try{__edgeDownUntil=0}catch(e){}return edgeSynth(parts[i],tl)};
-   return tryEdge().catch(function(){return tryEdge()})
+   /* One voice per session: Edge ar-EG-ShakirNeural / en-US-ChristopherNeural
+      while it works. If Edge fails or is slow (>4s), fallbackSpeak speaks
+      automatically in the device voice and locks it for the session. */
+   if(window.__edgeDead8)return Promise.resolve(null);
+   var tryEdge=function(){return Promise.race([edgeSynth(parts[i],tl),
+    new Promise(function(_,rej){setTimeout(function(){rej(new Error('edge slow'))},4000)})])};
+   return tryEdge()
     .then(function(b){if(b)window.__ttsCache[ck]=b;return b})
     .catch(function(){return null});
   };
@@ -3353,7 +3350,8 @@ if(sel)sel.addEventListener('change',function(){
 document.addEventListener('visibilitychange',function(){
  if(!document.hidden&&listening&&!speaking&&!window.__busy)startRec8();});
 window.COGITO_V8={version:VERSION,singleRuntime:true,defaultArabic:true,
- silentMic:true,googleRecognition:false,spokenAnswers:true,apiBox:false};
+ silentMic:true,googleRecognition:false,spokenAnswers:true,apiBox:false,
+ hearButton:false,autoSpeak:true,continuousListening:true};
 try{if(window.__avatarTest){window.__avatarTest.ask=ask8;
  window.__avatarTest.speak=speak8;window.__avatarTest.startRec=startRec8;}}catch(e){}
 try{var pc=document.createElement('link');pc.rel='preconnect';pc.href=WORKER;document.head.appendChild(pc);
