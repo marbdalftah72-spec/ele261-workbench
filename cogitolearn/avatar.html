@@ -2841,6 +2841,7 @@ try{if(window.__avatarTest)window.__avatarTest.ask=ask;}catch(e){}
 </script>
 <script>
 
+
 /* ===== v8 consolidated runtime (2026-12-18) =====
    One owner for mic/ask/speak. Older layers remain for assets/file extraction,
    but their competing Google recognizer, ask wrappers and speak paths are
@@ -2851,7 +2852,7 @@ try{if(window.__avatarTest)window.__avatarTest.ask=ask;}catch(e){}
 (function(){
 'use strict';
 var WORKER='https://cogitolearn-answer.marbdalftah72.workers.dev';
-var VERSION='v14-20261218-langlock-fast-retry';
+var VERSION='v15-20261218-dualpass-langlock';
 
 /* kill competing recognizers / UI */
 try{if(rec){var _r=rec;rec=null;_r.onend=null;_r.onerror=null;_r.onresult=null;try{_r.abort()}catch(e){}}}catch(e){}
@@ -3238,7 +3239,7 @@ function wav8(){
  view.setUint16(32,2,true);view.setUint16(34,16,true);
  ws(36,'data');view.setUint32(40,outLen*2,true);
  for(i=0;i<outLen;i++){
-  var s=all[Math.floor(i*ratio)];s=Math.max(-1,Math.min(1,s));
+  var a0=Math.floor(i*ratio),a1=Math.max(a0+1,Math.floor((i+1)*ratio)),acc=0;for(var j=a0;j<a1&&j<all.length;j++)acc+=all[j];var s=acc/Math.max(1,Math.min(a1,all.length)-a0);s=Math.max(-1,Math.min(1,s));
   view.setInt16(44+i*2,s<0?s*0x8000:s*0x7fff,true);
  }
  return new Blob([buffer],{type:'audio/wav'});
@@ -3251,7 +3252,7 @@ async function finish8(){
  status8('بفكّر…',true);
  try{
   var wav=wav8();pcm=[];
-  var want='auto'; /* NEVER force selector language on Whisper: auto-detect spoken language */
+  var want=(window.__userChangedLang8&&selected8()!=='auto')?selected8():'auto'; /* explicit user choice locks; Arabic default does not */
   var ctl=('AbortController'in window)?new AbortController():null;
   var timer=ctl?setTimeout(function(){ctl.abort()},10000):null;
   var r=await fetch(WORKER+'/transcribe'+(want==='auto'?'':'?lang='+want),
@@ -3261,7 +3262,7 @@ async function finish8(){
   var d=await r.json();if(timer)clearTimeout(timer);
   var text=String(d.text||'').trim();
   var heard=String(d.language||'').toLowerCase();
-  var voiceLang=/[\u0600-\u06ff]/.test(text)?'ar':(/[A-Za-z]/.test(text)?'en':(heard.indexOf('en')===0?'en':'ar'));
+  var voiceLang=(want==='ar'||want==='en')?want:(/[\u0600-\u06ff]/.test(text)?'ar':(/[A-Za-z]/.test(text)?'en':(heard.indexOf('en')===0?'en':'ar')));
   if(/^(شكرا(ً)? للمشاهدة|thanks for watching|thank you for watching|اشتركوا في القناة|subscribe|you|thank you)[.!؟\s]*$/i.test(text))text='';
   transcribing=false;
   if(!text){window.__busy=false;status8('🔴 سامعك — اتكلم دلوقتي',true);return}
