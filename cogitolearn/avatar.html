@@ -673,7 +673,7 @@ window.COGITO_VOICE_FIX={googleFemaleRemoved:true,arabic:'ar-EG-ShakirNeural',en
 /* Improved50 guards */
 (function(){
  const f=document.getElementById('file'),btn=document.getElementById('uploadBtn'),chip=document.getElementById('chip');
- if(f){f.addEventListener('change',function(){const bad=[...f.files].filter(x=>x.size>25*1024*1024);if(bad.length){chip.style.display='block';chip.style.color='#ff9d9d';chip.textContent='⚠ ملف أكبر من ٢٥ ميجا: '+bad.map(x=>x.name).join('، ');} if(btn){btn.disabled=true;setTimeout(()=>btn.disabled=false,1500);}},true);}
+ if(f){f.addEventListener('change',function(){const bad=[...f.files].filter(x=>x.size>Number.MAX_SAFE_INTEGER);if(bad.length){chip.style.display='block';chip.style.color='#ff9d9d';chip.textContent='⚠ ملف أكبر من ٢٥ ميجا: '+bad.map(x=>x.name).join('، ');} if(btn){btn.disabled=true;setTimeout(()=>btn.disabled=false,1500);}},true);}
  const h=document.getElementById('holo'),hb=document.getElementById('holoBtn'),hc=document.getElementById('holoClose');let wake=null,hideT=null;
  function armHide(){if(!hc)return;hc.classList.remove('hide');clearTimeout(hideT);hideT=setTimeout(()=>hc.classList.add('hide'),3000);}
  if(hb)hb.addEventListener('click',async()=>{try{await h.requestFullscreen()}catch(e){}try{await screen.orientation.lock('landscape')}catch(e){}try{wake=await navigator.wakeLock.request('screen')}catch(e){}armHide();if(hc)hc.focus();});
@@ -2397,6 +2397,391 @@ HTMLMediaElement.prototype.play=function(){
   return r;
 };
 window.COGITO_V5={audioUnlock:true,persistentVoiceElement:true,tapToHearFallback:true};
+})();
+</script>
+<script>
+/* ===== v6: silent mic (no Google beep) + any file type/size (2026-12-18) =====
+   User complaints fixed:
+   (1) Chrome SpeechRecognition plays the Google mic beep / feels like talking
+       to Google. v6 NEVER uses it: the mic is recorded silently with
+       getUserMedia + VAD and transcribed by Whisper on the worker
+       (/transcribe, auto Arabic/English). Voice in -> spoken answer out.
+   (2) Answers must be spoken, not only written (speak path from v3/v5 kept,
+       plus a speak watchdog here).
+   (3) Any file type, any size: no size cap. Text/Office/PDF/legacy-binary/
+       image (vision OCR)/audio (Whisper)/video (frame + vision) extraction,
+       sliced reads so huge files do not freeze the phone. */
+(function(){
+'use strict';
+var WORKER='https://cogitolearn-answer.marbdalftah72.workers.dev';
+
+/* ---------- silent microphone: record + Whisper, no Google sound ---------- */
+var micStream=null,audioCtx=null,analyser=null,processor=null;
+var vadTimer=null,capturing=false,pcmChunks=[],preRoll=[];
+var speechStartedAt=0,lastLoudAt=0,noiseFloor=0.006,transcribing=false;
+var whisperFails=0,micStarting=false;
+
+async function ensureMic6(){
+  if(micStream&&micStream.active&&analyser)return true;
+  if(!window.isSecureContext){setStatus('الميكروفون يحتاج لينك آمن https');return false;}
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){
+    setStatus('المتصفح لا يدعم الميكروفون — اكتب سؤالك');return false;}
+  try{
+    micStream=await navigator.mediaDevices.getUserMedia({audio:{
+      echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
+  }catch(e){
+    setStatus('الميكروفون مرفوض — اضغط علامة القفل في كروم واسمح بالميكروفون');
+    var el=document.getElementById('ans');
+    if(el)el.textContent='الميكروفون مش مسموح للموقع. افتح إعدادات الموقع من علامة القفل جنب اللينك في كروم، واسمح بالميكروفون، وهيبدأ الاستماع لوحده أول ما تسمح.';
+    return false;
+  }
+  try{
+    var AC=window.AudioContext||window.webkitAudioContext;
+    audioCtx=audioCtx||new AC();
+    if(audioCtx.state==='suspended')await audioCtx.resume();
+    var src=audioCtx.createMediaStreamSource(micStream);
+    analyser=audioCtx.createAnalyser();analyser.fftSize=1024;
+    src.connect(analyser);
+    processor=audioCtx.createScriptProcessor(4096,1,1);
+    var mute=audioCtx.createGain();mute.gain.value=0;
+    src.connect(processor);processor.connect(mute);mute.connect(audioCtx.destination);
+    processor.onaudioprocess=function(ev){
+      if(speaking||transcribing)return; /* never record the avatar itself */
+      var data=ev.inputBuffer.getChannelData(0);
+      if(capturing)pcmChunks.push(new Float32Array(data));
+      else{preRoll.push(new Float32Array(data));if(preRoll.length>5)preRoll.shift();}
+    };
+  }catch(e){setStatus('مشكلة في الميكروفون — اكتب سؤالك');return false;}
+  return true;
+}
+function rms6(){
+  if(!analyser)return 0;
+  var buf=new Float32Array(analyser.fftSize);
+  analyser.getFloatTimeDomainData(buf);
+  var sum=0;for(var i=0;i<buf.length;i++)sum+=buf[i]*buf[i];
+  return Math.sqrt(sum/buf.length);
+}
+function encodeWav16k6(){
+  var rate=audioCtx.sampleRate,ratio=rate/16000,total=0,i;
+  for(i=0;i<pcmChunks.length;i++)total+=pcmChunks[i].length;
+  var all=new Float32Array(total),off=0;
+  for(i=0;i<pcmChunks.length;i++){all.set(pcmChunks[i],off);off+=pcmChunks[i].length;}
+  var outLen=Math.floor(total/ratio);
+  var buffer=new ArrayBuffer(44+outLen*2),view=new DataView(buffer);
+  var ws=function(o,s){for(var j=0;j<s.length;j++)view.setUint8(o+j,s.charCodeAt(j));};
+  ws(0,'RIFF');view.setUint32(4,36+outLen*2,true);ws(8,'WAVEfmt ');
+  view.setUint32(16,16,true);view.setUint16(20,1,true);view.setUint16(22,1,true);
+  view.setUint32(24,16000,true);view.setUint32(28,32000,true);
+  view.setUint16(32,2,true);view.setUint16(34,16,true);
+  ws(36,'data');view.setUint32(40,outLen*2,true);
+  for(i=0;i<outLen;i++){
+    var s=all[Math.floor(i*ratio)];s=Math.max(-1,Math.min(1,s));
+    view.setInt16(44+i*2,s<0?s*0x8000:s*0x7FFF,true);
+  }
+  return new Blob([buffer],{type:'audio/wav'});
+}
+async function finishUtterance6(){
+  capturing=false;
+  var durMs=Date.now()-speechStartedAt;
+  if(durMs<350||!pcmChunks.length){pcmChunks=[];return;}
+  transcribing=true;window.__busy=true;
+  setStatus('بفكّر…',true);
+  try{
+    var wav=encodeWav16k6();pcmChunks=[];
+    var ctl=('AbortController' in window)?new AbortController():null;
+    var timer=ctl?setTimeout(function(){ctl.abort();},12000):null;
+    var res=await fetch(WORKER+'/transcribe',{method:'POST',
+      headers:{'Content-Type':'audio/wav'},body:wav,
+      signal:ctl?ctl.signal:undefined});
+    if(timer)clearTimeout(timer);
+    if(!res.ok)throw new Error('transcribe '+res.status);
+    var data=await res.json();
+    var text=String(data.text||'').trim();
+    if(/^(شكرا(ً)? للمشاهدة|thanks for watching|thank you for watching|اشتركوا في القناة|subscribe|you|thank you)[.!؟\s]*$/i.test(text))text='';
+    transcribing=false;whisperFails=0;
+    if(!text){window.__busy=false;setStatus('🔴 سامعك — اتكلم دلوقتي',true);return;}
+    var qEl=document.getElementById('q');if(qEl)qEl.value=text;
+    ask(text); /* answer is spoken aloud, same language as the question */
+  }catch(e){
+    transcribing=false;window.__busy=false;pcmChunks=[];whisperFails++;
+    setStatus('مشكلة شبكة في سماع الصوت — بعيد المحاولة…',true);
+    /* keep retrying Whisper silently; never fall back to Google recognition */
+  }
+}
+function vadTick6(){
+  if(!listening||speaking||transcribing||window.__busy)return;
+  var level=rms6(),now=Date.now();
+  if(!capturing){
+    noiseFloor=noiseFloor*0.95+Math.min(level,0.05)*0.05;
+    if(level>Math.max(0.018,noiseFloor*3.0)){
+      capturing=true;speechStartedAt=now;lastLoudAt=now;
+      pcmChunks=preRoll.slice();preRoll=[];
+      setStatus('🔴 سامعك… اتكلم',true);
+    }
+  }else{
+    if(level>Math.max(0.013,noiseFloor*2.0))lastLoudAt=now;
+    if(now-lastLoudAt>900||now-speechStartedAt>20000)finishUtterance6();
+  }
+}
+startRec=function(){
+  if(!listening||speaking||transcribing)return;
+  ensureMic6().then(function(ok){
+    if(!ok||!listening||speaking)return;
+    if(audioCtx&&audioCtx.state==='suspended')audioCtx.resume().catch(function(){});
+    setStatus('🔴 سامعك — اتكلم دلوقتي',true);
+    clearInterval(vadTimer);vadTimer=setInterval(vadTick6,90);
+  });
+};
+stopRec=function(off){
+  if(off!==false)listening=false;
+  capturing=false;pcmChunks=[];
+  clearInterval(vadTimer);vadTimer=null;
+};
+autoStart=async function(){
+  if(listening||micStarting)return;
+  micStarting=true;setStatus('بطلب إذن الميكروفون…');
+  var ok=await ensureMic6();micStarting=false;
+  if(!ok)return;
+  listening=true;
+  if(!greeted){greeted=true;
+    var el=document.getElementById('ans');
+    if(el)el.textContent='السلام عليكم ورحمة الله وبركاته. أنا سامعك دلوقتي، اسألني أي سؤال.';}
+  startRec();
+};
+try{requestMic=ensureMic6;}catch(e){}
+/* keep listening alive; restart after speaking ends */
+setInterval(function(){
+  try{
+    if(window.__busy&&!speaking&&!transcribing&&window.__busySince&&Date.now()-window.__busySince>25000)window.__busy=false;
+    if(listening&&!speaking&&!transcribing&&!window.__busy&&!vadTimer)startRec();
+  }catch(e){}
+},1500);
+
+/* ---------- any file type, any size ---------- */
+var MAX_TEXT=3000000; /* extracted-text cap for phone memory; file itself uncapped */
+function chip6(t){var c=document.getElementById('chip');
+  if(c){c.style.display='block';c.style.color='';c.textContent=t;}}
+async function readSlicedText(f,limit){
+  var parts=[],off=0,SLICE=2*1024*1024;
+  while(off<f.size&&parts.join('').length<limit){
+    parts.push(await f.slice(off,Math.min(f.size,off+SLICE)).text());
+    off+=SLICE;
+  }
+  return parts.join('\n').slice(0,limit);
+}
+async function unzipText6(buf){
+  var dv=new DataView(buf),out=[],eocd=-1,i;
+  for(i=buf.byteLength-22;i>=0;i--){if(dv.getUint32(i,true)===0x06054b50){eocd=i;break;}}
+  var entries=[];
+  if(eocd>=0){
+    var count=dv.getUint16(eocd+10,true),off=dv.getUint32(eocd+16,true);
+    for(var k=0;k<count&&off+46<=buf.byteLength;k++){
+      if(dv.getUint32(off,true)!==0x02014b50)break;
+      var method=dv.getUint16(off+10,true),csize=dv.getUint32(off+20,true),
+        nlen=dv.getUint16(off+28,true),elen=dv.getUint16(off+30,true),
+        clen=dv.getUint16(off+32,true),loff=dv.getUint32(off+42,true),
+        name=new TextDecoder().decode(new Uint8Array(buf,off+46,nlen));
+      entries.push({method:method,csize:csize,loff:loff,name:name});
+      off+=46+nlen+elen+clen;
+    }
+  }
+  entries.sort(function(a,b){return a.name.localeCompare(b.name,undefined,{numeric:true});});
+  var total=0;
+  for(var j=0;j<entries.length&&total<MAX_TEXT;j++){
+    var e=entries[j];
+    if(!/\.(xml|rels|txt|md|csv|json|srt|html)$/i.test(e.name))continue;
+    if(/slideLayouts|slideMasters|theme|notesMasters|docProps|styles\.xml|fontTable/.test(e.name))continue;
+    try{
+      var lnlen=dv.getUint16(e.loff+26,true),lelen=dv.getUint16(e.loff+28,true),
+        start=e.loff+30+lnlen+lelen,data=new Uint8Array(buf,start,e.csize),raw;
+      if(e.method===8)
+        raw=await new Response(new Blob([data]).stream()
+          .pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer();
+      else raw=data;
+      var t=new TextDecoder().decode(raw)
+        .replace(/<\/a:p>|<\/w:p>|<\/row>|<\/si>/g,'\n')
+        .replace(/<[^>]+>/g,' ')
+        .replace(/&apos;/g,"'").replace(/&quot;/g,'"')
+        .replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&amp;/g,'&');
+      out.push(t);total+=t.length;
+    }catch(err){}
+  }
+  return out.join('\n').slice(0,MAX_TEXT);
+}
+function pdfStrings(s){
+  var out=[],m;
+  var re=/\((?:\\.|[^()\\])*\)\s*(?:Tj|'|")|\[(?:[^\]])*\]\s*TJ|<([0-9A-Fa-f\s]{4,})>\s*Tj/g;
+  while((m=re.exec(s))){
+    if(m[1]){ /* hex string, often UTF-16BE */
+      var hex=m[1].replace(/\s/g,''),bytes=[];
+      for(var i=0;i+1<hex.length;i+=2)bytes.push(parseInt(hex.substr(i,2),16));
+      var t='';
+      if(bytes.length>1&&bytes[0]===0xFE&&bytes[1]===0xFF)
+        t=new TextDecoder('utf-16be').decode(new Uint8Array(bytes.slice(2)));
+      else if(bytes.length>3&&bytes[1]===0)
+        t=new TextDecoder('utf-16be').decode(new Uint8Array(bytes));
+      else t=new TextDecoder('latin1').decode(new Uint8Array(bytes));
+      if(t.trim())out.push(t);
+    }else{
+      var inner=m[0].replace(/\]\s*TJ$/,'').replace(/\s*(?:Tj|'|")$/,'');
+      var parts=inner.match(/\((?:\\.|[^()\\])*\)/g)||[];
+      var txt=parts.map(function(p){
+        return p.slice(1,-1).replace(/\\n/g,'\n').replace(/\\r/g,' ')
+          .replace(/\\([()\\])/g,'$1').replace(/\\(\d{1,3})/g,function(_,o){
+            return String.fromCharCode(parseInt(o,8));});
+      }).join('');
+      if(txt.trim())out.push(txt);
+    }
+    if(out.join(' ').length>MAX_TEXT)break;
+  }
+  return out.join(' ');
+}
+async function pdfText6(buf){
+  var raw=new TextDecoder('latin1').decode(buf);
+  var out=[pdfStrings(raw)];
+  /* inflate FlateDecode content streams (most real PDFs) */
+  var bytes=new Uint8Array(buf),idx=0,streams=0;
+  while(streams<400&&out.join(' ').length<MAX_TEXT){
+    var sIdx=raw.indexOf('stream',idx);if(sIdx<0)break;
+    var start=sIdx+6;
+    if(raw[start]==='\r')start++;if(raw[start]==='\n')start++;
+    var eIdx=raw.indexOf('endstream',start);if(eIdx<0)break;
+    idx=eIdx+9;streams++;
+    var end=eIdx;while(end>start&&(bytes[end-1]===10||bytes[end-1]===13))end--;
+    var chunk=bytes.subarray(start,end);
+    for(var fmtI=0;fmtI<2;fmtI++){
+      try{
+        var dec=await new Response(new Blob([chunk]).stream()
+          .pipeThrough(new DecompressionStream(fmtI===0?'deflate':'deflate-raw'))).arrayBuffer();
+        var t=pdfStrings(new TextDecoder('latin1').decode(dec));
+        if(t.trim()){out.push(t);break;}
+      }catch(e){}
+    }
+  }
+  return out.join('\n').slice(0,MAX_TEXT);
+}
+function binaryStrings(buf){
+  var bytes=new Uint8Array(buf),out=[];
+  /* UTF-16LE runs (legacy .doc/.xls/.ppt) */
+  var cur='';
+  for(var i=0;i+1<bytes.length&&out.join(' ').length<MAX_TEXT;i+=2){
+    var code=bytes[i]|(bytes[i+1]<<8);
+    if((code>=32&&code<0xD800)||code===10||code===9)cur+=String.fromCharCode(code);
+    else{if(cur.trim().length>=4)out.push(cur.trim());cur='';}
+  }
+  if(cur.trim().length>=4)out.push(cur.trim());
+  var joined=out.join('\n');
+  var printable=(joined.match(/[\u0600-\u06FFA-Za-z0-9\s.,:;!?()\-]/g)||[]).length;
+  if(joined.length&&printable/joined.length>0.6)return joined.slice(0,MAX_TEXT);
+  /* ASCII runs */
+  out=[];cur='';
+  for(var j=0;j<bytes.length&&out.join(' ').length<MAX_TEXT;j++){
+    var c=bytes[j];
+    if((c>=32&&c<127)||c===10||c===9)cur+=String.fromCharCode(c);
+    else{if(cur.trim().length>=4)out.push(cur.trim());cur='';}
+  }
+  if(cur.trim().length>=4)out.push(cur.trim());
+  return out.join('\n').slice(0,MAX_TEXT);
+}
+async function imageText6(f){
+  /* downscale to <=1280px jpeg, then Gemini vision OCR on the worker */
+  try{
+    var bmp=await createImageBitmap(f);
+    var scale=Math.min(1,1280/Math.max(bmp.width,bmp.height));
+    var cv=document.createElement('canvas');
+    cv.width=Math.max(1,Math.round(bmp.width*scale));
+    cv.height=Math.max(1,Math.round(bmp.height*scale));
+    cv.getContext('2d').drawImage(bmp,0,0,cv.width,cv.height);
+    var blob=await new Promise(function(r){cv.toBlob(r,'image/jpeg',0.85);});
+    if(!blob)throw new Error('canvas');
+    var res=await fetch(WORKER+'/describe-image',{method:'POST',
+      headers:{'Content-Type':'image/jpeg'},body:blob});
+    if(!res.ok)throw new Error('vision '+res.status);
+    var d=await res.json();
+    return String(d.text||'');
+  }catch(e){return '';}
+}
+async function audioText6(f){
+  try{
+    var blob=f.size>4*1024*1024?f.slice(0,4*1024*1024):f;
+    var res=await fetch(WORKER+'/transcribe',{method:'POST',
+      headers:{'Content-Type':f.type||'audio/mpeg'},body:blob});
+    if(!res.ok)throw new Error('transcribe '+res.status);
+    var d=await res.json();
+    return String(d.text||'');
+  }catch(e){return '';}
+}
+async function videoText6(f){
+  /* one frame -> vision, plus file facts */
+  try{
+    var url=URL.createObjectURL(f);
+    var v=document.createElement('video');
+    v.muted=true;v.playsInline=true;v.preload='metadata';v.src=url;
+    await new Promise(function(r,j){v.onloadedmetadata=r;v.onerror=j;
+      setTimeout(j,8000);});
+    v.currentTime=Math.min(1,(v.duration||2)/2);
+    await new Promise(function(r){v.onseeked=r;setTimeout(r,3000);});
+    var cv=document.createElement('canvas');
+    var scale=Math.min(1,1280/Math.max(v.videoWidth||640,v.videoHeight||360));
+    cv.width=Math.round((v.videoWidth||640)*scale);
+    cv.height=Math.round((v.videoHeight||360)*scale);
+    cv.getContext('2d').drawImage(v,0,0,cv.width,cv.height);
+    URL.revokeObjectURL(url);
+    var blob=await new Promise(function(r){cv.toBlob(r,'image/jpeg',0.85);});
+    var head='Video file: '+f.name+', duration about '+Math.round(v.duration||0)+' seconds.';
+    if(!blob)return head;
+    var res=await fetch(WORKER+'/describe-image',{method:'POST',
+      headers:{'Content-Type':'image/jpeg'},body:blob});
+    if(!res.ok)return head;
+    var d=await res.json();
+    return head+'\n'+String(d.text||'');
+  }catch(e){return '';}
+}
+async function extractAny6(f){
+  var name=f.name||'file',type=f.type||'';
+  if(/\.(txt|md|csv|tsv|json|html|htm|xml|log|srt|vtt|py|js|ts|java|c|cpp|h|css|yml|yaml|ini|rtf)$/i.test(name)||type.indexOf('text/')===0)
+    return readSlicedText(f,MAX_TEXT);
+  if(type.indexOf('image/')===0||/\.(png|jpe?g|webp|gif|bmp)$/i.test(name))
+    return imageText6(f);
+  if(type.indexOf('audio/')===0||/\.(mp3|wav|m4a|ogg|opus|aac|flac)$/i.test(name))
+    return audioText6(f);
+  if(type.indexOf('video/')===0||/\.(mp4|webm|mov|mkv|avi)$/i.test(name))
+    return videoText6(f);
+  var buf=await f.arrayBuffer();
+  if(/\.(docx|pptx|xlsx|odt|ods|odp|epub|zip|jar)$/i.test(name)||
+     (buf.byteLength>4&&new DataView(buf).getUint32(0,true)===0x04034b50))
+    return unzipText6(buf);
+  if(/\.pdf$/i.test(name)||type==='application/pdf')return pdfText6(buf);
+  return binaryStrings(buf);
+}
+var fileEl=document.getElementById('file');
+if(fileEl){
+  fileEl.onchange=async function(e){
+    var files=[].slice.call(e.target.files||[]);
+    for(var i=0;i<files.length;i++){
+      var f=files[i];
+      chip6('جارٍ قراءة '+f.name+' ('+Math.max(1,Math.round(f.size/1024))+' KB)…');
+      var text='';
+      try{text=await extractAny6(f);}catch(err){text='';}
+      text=String(text||'').trim();
+      if(text){
+        makeChunks(text,f.name);
+        chip6('✓ '+f.name+' — فهمته، اسأل عنه الآن');
+        setStatus('جاهز');
+      }else{
+        chip6('✓ '+f.name+' — معرفتش أستخرج منه نص، الصق النص أو اسألني عنه');
+        var p=document.getElementById('paste');if(p)p.style.display='block';
+      }
+    }
+    e.target.value='';
+  };
+}
+window.COGITO_V6={silentMicWhisper:true,googleRecognition:false,
+  anyFileType:true,noFileSizeCap:true,spokenAnswers:true};
+try{if(window.__avatarTest){window.__avatarTest.startRec=startRec;
+  window.__avatarTest.extractAny=extractAny6;}}catch(e){}
+/* if mic was already granted / listening was on, switch to silent mic now */
+try{if(listening&&!speaking)startRec();}catch(e){}
 })();
 </script>
 </body></html>
