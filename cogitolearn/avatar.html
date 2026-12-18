@@ -301,7 +301,7 @@ async function pickVoice(lang){
   const ranked=vs.map(v=>({v,sc:voiceScore(v,lang)})).filter(x=>x.sc>-900).sort((a,b)=>b.sc-a.sc);
   // Known male first. If Chrome/Android gives an unnamed Arabic voice, use it
   // with a lower pitch instead of staying silent; never pick a known female.
-  return ranked.find(x=>x.sc>=100)?.v||ranked[0]?.v||vs.find(v=>v.lang&&v.lang.toLowerCase().startsWith(lang.slice(0,2)))||vs[0]||null; /* speak the actual answer directly; male preferred, never a canned clip */
+  return ranked.find(x=>x.sc>=100)?.v||ranked.find(x=>x.sc>0)?.v||null; /* never a known-female voice */ /* speak the actual answer directly; male preferred, never a canned clip */
 }
 function chunkText(text){
   const parts=text.replace(/\s+/g,' ').match(/[^.!؟?؛;\n]+[.!؟?؛;]?/g)||[text];
@@ -397,11 +397,14 @@ async function deviceSpeak(text,lang,done){
       const u=new SpeechSynthesisUtterance(part);
       if(voice)u.voice=voice;u.lang=(voice&&voice.lang)||lang;u.rate=.82*(window.__voiceRate||1);u.pitch=.55;u.volume=window.__voiceVol??1;
       u.onstart=()=>{startMove();$('status').textContent='بيتكلم…'};
-      u.onend=()=>{if(--left<=0)done()};u.onerror=()=>{if(--left<=0)done()};
+      u.onend=()=>{if(--left<=0)finish()};u.onerror=()=>{if(--left<=0)finish()};
       return u});
+    let finished=false;const finish=()=>{if(finished)return;finished=true;done()};
     speechSynthesis.cancel();
     setTimeout(()=>currentUtterances.forEach(u=>speechSynthesis.speak(u)),120);
-    setTimeout(()=>{if(speaking&&!speechSynthesis.speaking)done()},Math.min(45000,4000+text.length*110));
+    /* unconditional cap: Chrome can leave speaking=true with no onend */
+    setTimeout(()=>{try{speechSynthesis.cancel()}catch(e){}finish()},
+      Math.min(45000,6000+text.length*140));
   }catch(e){done()}
 }
 window.__turns=[];function ask(q){q=(q||'').trim();const __last=window.__turns[window.__turns.length-1];
@@ -2671,7 +2674,14 @@ async function pdfText6(buf){
       }catch(e){}
     }
   }
-  return out.join('\n').slice(0,MAX_TEXT);
+  var joined=out.join('\n').slice(0,MAX_TEXT);
+  /* CID/glyph-code PDFs extract as gibberish: reject instead of teaching it */
+  var good=(joined.match(/[\u0600-\u06FFA-Za-z0-9\s.,:;!?()\-]/g)||[]).length;
+  var words=joined.split(/\s+/).filter(function(x){return x.length>=2});
+  var realWords=words.filter(function(x){return /[\u0600-\u06FFA-Za-z]{2,}/.test(x)}).length;
+  if(joined.length>40&&(good/joined.length<0.72||(words.length>8&&realWords/words.length<0.45)))
+    return '';
+  return joined;
 }
 function binaryStrings(buf){
   var bytes=new Uint8Array(buf),out=[];
@@ -2841,7 +2851,7 @@ try{if(window.__avatarTest)window.__avatarTest.ask=ask;}catch(e){}
 (function(){
 'use strict';
 var WORKER='https://cogitolearn-answer.marbdalftah72.workers.dev';
-var VERSION='v9-20261218-server-voice';
+var VERSION='v10-20261218-never-stop';
 
 /* kill competing recognizers / UI */
 try{if(rec){var _r=rec;rec=null;_r.onend=null;_r.onerror=null;_r.onresult=null;try{_r.abort()}catch(e){}}}catch(e){}
@@ -2957,16 +2967,17 @@ async function speak8(text,isGreeting,langHint){
  try{speechSynthesis.cancel()}catch(e){}
  try{voiceEl.pause()}catch(e){}
  try{if(audioEl)audioEl.pause()}catch(e){}
- speaking=true;try{stopRec8(false)}catch(e){}
+ speaking=true;speakingSince=Date.now();try{stopRec8(false)}catch(e){}
  status8('بيتكلم…');
  var finished=false,fellBack8=false;
  var fallbackSpeak=function(fromText){
   if(fellBack8||finished||gen!==speakGen8)return;fellBack8=true;
+  try{voiceEl.pause()}catch(e){} /* never two voices at once */
   try{deviceSpeak(fromText||text,lang==='en'?'en-US':'ar-EG',realDone)}
   catch(e){pending8={text:text,lang:lang};hearBtn.style.display='block';realDone()}};
  var done=function(){
   if(finished||gen!==speakGen8)return;finished=true;
-  speaking=false;window.__busy=false;
+  speaking=false;speakingSince=0;window.__busy=false;
   try{stopMove()}catch(e){}
   status8(listening?'🔴 سامعك — اتكلم دلوقتي':'جاهز',!!listening);
   if(listening)setTimeout(function(){if(!speaking&&!window.__busy)startRec8()},500);
@@ -2974,22 +2985,34 @@ async function speak8(text,isGreeting,langHint){
  var realDone=function(){clearTimeout(watchdog);done()};
  var watchdog=setTimeout(function(){
   if(finished||gen!==speakGen8)return;
-  var audible=(!voiceEl.paused&&voiceEl.currentTime>0)||(window.speechSynthesis&&speechSynthesis.speaking);
+  var audible=!voiceEl.paused||(window.speechSynthesis&&speechSynthesis.speaking);
   if(!audible)fallbackSpeak();
  },9000);
+ /* hard cap: a stuck utterance must never leave speaking=true (deaf avatar) */
+ var hardCap=setTimeout(function(){
+  if(finished||gen!==speakGen8)return;
+  try{speechSynthesis.cancel()}catch(e){}
+  try{voiceEl.pause()}catch(e){}
+  realDone();
+ },Math.min(60000,15000+text.length*160));
+ var _rd=realDone;realDone=function(){clearTimeout(hardCap);_rd()};
  try{
   var parts=parts8(text),tl=lang;
   var serverSynth=function(t){
+   var ctl=('AbortController'in window)?new AbortController():null;
+   var tm=ctl?setTimeout(function(){ctl.abort()},10000):null;
    return fetch(WORKER+'/tts',{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({text:t,lang:tl})}).then(function(r){
+    body:JSON.stringify({text:t,lang:tl}),signal:ctl?ctl.signal:undefined}).then(function(r){
      if(!r.ok)throw new Error('tts '+r.status);return r.blob();
-    }).then(function(b){if(!b||b.size<800)throw new Error('tts empty');return b});
+    }).then(function(b){if(tm)clearTimeout(tm);
+     if(!b||b.size<800)throw new Error('tts empty');return b})
+    .catch(function(e){if(tm)clearTimeout(tm);throw e});
   };
   var fetchPart=function(i){
    if(i>=parts.length)return null;
    return Promise.race([
     serverSynth(parts[i]),
-    new Promise(function(_,rej){setTimeout(function(){rej(new Error('tts slow'))},7000)})
+    new Promise(function(_,rej){setTimeout(function(){rej(new Error('tts slow'))},9500)})
    ]).catch(function(){
     return Promise.race([
      edgeSynth(parts[i],tl),
@@ -3091,8 +3114,7 @@ async function ask8(q,voiceLang){
   var res=await fetch(WORKER,{method:'POST',headers:{'Content-Type':'application/json'},
    body:JSON.stringify({question:q,lang:lang,evidence:ev.evidence,sourceName:ev.sourceName,history:history}),
    signal:ctl?ctl.signal:undefined});
-  if(timer)clearTimeout(timer);
-  if(res.ok){var d=await res.json();
+  if(res.ok){var d=await res.json();if(timer)clearTimeout(timer);
    if(d&&typeof d.answer==='string'&&d.answer.trim()&&answerOk8(d.answer,lang)){
     a=d.answer.trim();provider=d.provider||'api';}}
  }catch(e){}
@@ -3119,15 +3141,29 @@ async function ask8(q,voiceLang){
 /* ---------- silent mic + Whisper ---------- */
 var micStream=null,audioCtx=null,analyser=null,processor=null;
 var vadTimer=null,capturing=false,pcm=[],preRoll=[];
-var speechAt=0,loudAt=0,noise=0.006,transcribing=false,micStarting=false;
+var speechAt=0,loudAt=0,noise=0.006,transcribing=false,micStarting=false,micPromise=null,speakingSince=0;
+function teardownMic8(){
+ try{if(processor){processor.onaudioprocess=null;processor.disconnect()}}catch(e){}
+ try{if(micStream)micStream.getTracks().forEach(function(t){try{t.stop()}catch(e){}})}catch(e){}
+ micStream=null;analyser=null;processor=null;micPromise=null;
+ clearInterval(vadTimer);vadTimer=null;capturing=false;pcm=[];
+}
 async function ensureMic8(){
  if(micStream&&micStream.active&&analyser)return true;
+ if(micPromise)return micPromise;
+ micPromise=ensureMicReal8();
+ try{return await micPromise}finally{micPromise=null}
+}
+async function ensureMicReal8(){
  if(!window.isSecureContext){status8('الميكروفون يحتاج لينك آمن https');return false}
  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){
   status8('المتصفح لا يدعم الميكروفون — اكتب سؤالك');return false}
  try{
   micStream=await navigator.mediaDevices.getUserMedia({audio:{
    echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
+  micStream.getTracks().forEach(function(t){
+   t.onended=function(){teardownMic8();
+    if(listening&&!speaking&&!window.__busy)setTimeout(startRec8,400)};});
  }catch(e){
   status8('الميكروفون مرفوض — اضغط علامة القفل في كروم واسمح بالميكروفون');
   var el=$('ans');
@@ -3193,9 +3229,8 @@ async function finish8(){
   var r=await fetch(WORKER+'/transcribe'+(want==='auto'?'':'?lang='+want),
    {method:'POST',headers:{'Content-Type':'audio/wav'},body:wav,
     signal:ctl?ctl.signal:undefined});
-  if(timer)clearTimeout(timer);
-  if(!r.ok)throw new Error('transcribe '+r.status);
-  var d=await r.json();
+  if(!r.ok){if(timer)clearTimeout(timer);throw new Error('transcribe '+r.status)}
+  var d=await r.json();if(timer)clearTimeout(timer);
   var text=String(d.text||'').trim();
   var heard=String(d.language||'').toLowerCase();
   var voiceLang=want==='auto'?(heard.indexOf('en')===0?'en':'ar'):want;
@@ -3217,6 +3252,9 @@ async function finish8(){
 }
 function vad8(){
  if(!listening||speaking||transcribing||window.__busy)return;
+ if(!micStream||!micStream.active||(audioCtx&&audioCtx.state!=='running')){
+  teardownMic8();startRec8();return;
+ }
  var level=rms8(),now=Date.now();
  if(!capturing){
   noise=noise*0.95+Math.min(level,0.05)*0.05;
@@ -3230,9 +3268,12 @@ function vad8(){
   if(now-loudAt>900||now-speechAt>20000)finish8();
  }
 }
+var startPending8=false;
 function startRec8(){
- if(!listening||speaking||transcribing||vadTimer)return;
+ if(!listening||speaking||transcribing||vadTimer||startPending8)return;
+ startPending8=true;
  ensureMic8().then(function(ok){
+  startPending8=false;
   if(!ok||!listening||speaking||vadTimer)return;
   if(audioCtx&&audioCtx.state==='suspended')audioCtx.resume().catch(function(){});
   status8('🔴 سامعك — اتكلم دلوقتي',true);
@@ -3259,6 +3300,11 @@ async function autoStart8(){
 setInterval(function(){
  try{
   if(window.__busy&&!speaking&&!transcribing&&window.__busySince&&Date.now()-window.__busySince>30000)window.__busy=false;
+  if(speaking&&speakingSince&&Date.now()-speakingSince>60000){
+   speaking=false;window.__busy=false;
+   try{speechSynthesis.cancel()}catch(e){}try{voiceEl.pause()}catch(e){}
+  }
+  if(listening&&vadTimer&&(!micStream||!micStream.active))teardownMic8();
   if(listening&&!speaking&&!transcribing&&!window.__busy&&!vadTimer)startRec8();
  }catch(e){}
 },1500);
