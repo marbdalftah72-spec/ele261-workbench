@@ -2343,4 +2343,60 @@ try{if(window.__avatarTest){window.__avatarTest.ask=ask;window.__avatarTest.star
 window.COGITO_V4={defaultArabic:true,chromeSR:true,answerWatchdog:true};
 })();
 </script>
+
+<script>
+/* ===== v5: phone TTS autoplay fix =====
+   Root cause: answer+TTS fetch takes seconds, so by play() time the tap's
+   transient activation expired and Chrome Android blocks Audio.play();
+   speechSynthesis fallback also stalls unprimed. Fix: unlock ONE persistent
+   audio element + speechSynthesis inside the first real gesture, reuse that
+   element for every spoken blob, resume synth while speaking, and if play is
+   still blocked show a big tap-to-hear button that replays the answer. */
+(function(){
+'use strict';
+var SILENT='data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQAAAAA=';
+var voiceEl=document.createElement('audio');
+voiceEl.preload='auto';voiceEl.playsInline=true;voiceEl.setAttribute('playsinline','');
+window.__voiceEl=voiceEl;window.__audioReady=false;
+var OrigAudio=window.Audio;
+window.Audio=function(src){
+  if(src&&String(src).indexOf('blob:')===0){voiceEl.src=src;return voiceEl;}
+  return new OrigAudio(src);
+};
+window.Audio.prototype=OrigAudio.prototype;
+function unlock(){
+  try{voiceEl.muted=false;voiceEl.volume=1;
+    if(!voiceEl.src||voiceEl.src.indexOf('blob:')!==0){voiceEl.src=SILENT;}
+    var pr=voiceEl.play();if(pr&&pr.catch)pr.catch(function(){});
+    window.__audioReady=true;
+  }catch(e){}
+  try{var AC=window.AudioContext||window.webkitAudioContext;
+    if(AC){window.__ac=window.__ac||new AC();if(window.__ac.state==='suspended')window.__ac.resume();}}catch(e){}
+  try{if(window.speechSynthesis){speechSynthesis.resume();
+    if(!window.__synthPrimed){window.__synthPrimed=true;
+      var u=new SpeechSynthesisUtterance(' ');u.volume=0;u.rate=10;speechSynthesis.speak(u);}}}catch(e){}
+}
+['pointerdown','touchend','click','keydown'].forEach(function(ev){
+  document.addEventListener(ev,unlock,{passive:true,capture:true});
+});
+/* keep Android speechSynthesis from pausing mid-answer */
+setInterval(function(){try{if(window.speechSynthesis&&speechSynthesis.speaking&&speechSynthesis.paused)speechSynthesis.resume();}catch(e){}},1000);
+/* if play() is still blocked, offer one-tap replay of the written answer */
+var btn=document.createElement('button');
+btn.textContent='🔊 اسمع الإجابة';btn.style.cssText='display:none;position:fixed;left:50%;transform:translateX(-50%);bottom:96px;z-index:9999;font-size:22px;padding:16px 28px;border-radius:999px;border:0;background:#0b7285;color:#fff;box-shadow:0 6px 24px rgba(0,0,0,.35)';
+document.body.appendChild(btn);
+btn.addEventListener('click',function(){btn.style.display='none';unlock();
+  var t=(document.getElementById('ans')||{}).textContent||'';
+  t=t.trim();if(t&&typeof speak==='function')speak(t,false,/[\u0600-\u06ff]/.test(t)?'ar':'en');});
+var origPlay=HTMLMediaElement.prototype.play;
+HTMLMediaElement.prototype.play=function(){
+  var el=this,r=origPlay.apply(el,arguments);
+  if(r&&r.catch)r.catch(function(err){
+    if(el===voiceEl&&err&&err.name==='NotAllowedError'){btn.style.display='block';}
+  });
+  return r;
+};
+window.COGITO_V5={audioUnlock:true,persistentVoiceElement:true,tapToHearFallback:true};
+})();
+</script>
 </body></html>
