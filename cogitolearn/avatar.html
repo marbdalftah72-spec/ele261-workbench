@@ -2490,18 +2490,31 @@ async function finishUtterance6(){
     var wav=encodeWav16k6();pcmChunks=[];
     var ctl=('AbortController' in window)?new AbortController():null;
     var timer=ctl?setTimeout(function(){ctl.abort();},12000):null;
-    var res=await fetch(WORKER+'/transcribe',{method:'POST',
-      headers:{'Content-Type':'audio/wav'},body:wav,
-      signal:ctl?ctl.signal:undefined});
-    if(timer)clearTimeout(timer);
-    if(!res.ok)throw new Error('transcribe '+res.status);
-    var data=await res.json();
+    var sel6=document.getElementById('lang');
+    var want6=sel6?(sel6.value==='en-US'?'en':(sel6.value==='auto'?'':'ar')):'ar';
+    var doTr=async function(lg){
+      var r=await fetch(WORKER+'/transcribe'+(lg?'?lang='+lg:''),{method:'POST',
+        headers:{'Content-Type':'audio/wav'},body:wav,
+        signal:ctl?ctl.signal:undefined});
+      if(!r.ok)throw new Error('transcribe '+r.status);
+      return r.json();
+    };
+    var data=await doTr(want6);
     var text=String(data.text||'').trim();
+    var heard6=String(data.language||'').toLowerCase();
+    var hasAr6=/[\u0600-\u06ff]/.test(text),hasLa6=/[A-Za-z]/.test(text);
+    if(!want6&&((heard6.indexOf('ar')===0&&!hasAr6&&hasLa6)||(heard6.indexOf('en')===0&&hasAr6&&!hasLa6))){
+      data=await doTr(heard6.indexOf('ar')===0?'ar':'en');
+      text=String(data.text||'').trim();
+      heard6=String(data.language||heard6).toLowerCase();
+    }
+    if(timer)clearTimeout(timer);
+    window.__voiceLang=want6||(heard6.indexOf('en')===0?'en':'ar');
     if(/^(شكرا(ً)? للمشاهدة|thanks for watching|thank you for watching|اشتركوا في القناة|subscribe|you|thank you)[.!؟\s]*$/i.test(text))text='';
     transcribing=false;whisperFails=0;
     if(!text){window.__busy=false;setStatus('🔴 سامعك — اتكلم دلوقتي',true);return;}
     var qEl=document.getElementById('q');if(qEl)qEl.value=text;
-    ask(text); /* answer is spoken aloud, same language as the question */
+    ask(text); /* v7 layer forces answer+speech to window.__voiceLang */
   }catch(e){
     transcribing=false;window.__busy=false;pcmChunks=[];whisperFails++;
     setStatus('مشكلة شبكة في سماع الصوت — بعيد المحاولة…',true);
@@ -2782,6 +2795,38 @@ try{if(window.__avatarTest){window.__avatarTest.startRec=startRec;
   window.__avatarTest.extractAny=extractAny6;}}catch(e){}
 /* if mic was already granted / listening was on, switch to silent mic now */
 try{if(listening&&!speaking)startRec();}catch(e){}
+})();
+</script>
+<script>
+/* ===== v7: voice language lock (2026-12-18) =====
+   Arabic speech was transcribed/translated to English, so the answer and
+   voice came out English. The mic now sends the selected language (Arabic
+   by default) to Whisper, and this layer locks answer text + spoken voice
+   to the language actually spoken, whatever script the transcript has. */
+(function(){
+'use strict';
+var _ask6=ask;
+ask=function(q){
+  q=String(q||'').trim();if(!q)return;
+  var vl=window.__voiceLang;window.__voiceLang=null;
+  var qEl=document.getElementById('q');
+  var fromVoice=qEl&&qEl.value.trim()===q;
+  if(fromVoice&&(vl==='ar'||vl==='en')){
+    var hasAr=/[\u0600-\u06ff]/.test(q);
+    if(vl==='ar'&&!hasAr)q=q+' جاوب بالعربي';
+    if(vl==='en'&&hasAr)q=q+' answer in English';
+    window.__lockSpeakLang=vl;
+  }
+  return _ask6(q);
+};
+var _speak6=speak;
+speak=function(text,isGreeting,lang){
+  var vl=window.__lockSpeakLang;
+  if(vl==='ar'||vl==='en'){window.__lockSpeakLang=null;lang=vl;}
+  return _speak6(text,isGreeting,lang);
+};
+window.COGITO_V7={voiceLanguageLock:true,defaultArabic:true};
+try{if(window.__avatarTest)window.__avatarTest.ask=ask;}catch(e){}
 })();
 </script>
 </body></html>
