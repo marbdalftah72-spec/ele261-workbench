@@ -2839,7 +2839,7 @@ try{if(window.__avatarTest)window.__avatarTest.ask=ask;}catch(e){}
 (function(){
 'use strict';
 var WORKER='https://cogitolearn-answer.marbdalftah72.workers.dev';
-var VERSION='v21-20261218-doctor-male-noecho';
+var VERSION='v22-20261218-doctor-male-smooth';
 /* v21 NO FEMALE EVER: device speechSynthesis is disabled as a voice source.
    Older layers could pick an unnamed/default (female) device voice, and
    name matching has holes (Amanda/Erica contain male substrings). The only
@@ -2914,11 +2914,11 @@ try{document.querySelectorAll('button').forEach(function(b){
 function parts8(text){
  var out=[],rest=text,first=true;
  while(rest.length){
-  var limit=first?32:170;first=false;
+  var limit=first?56:240;first=false;
   if(rest.length<=limit){out.push(rest);break}
   var cut=-1,re=/[.!؟?؛;،,]\s/g,m;
   while((m=re.exec(rest))&&m.index<limit)cut=m.index+1;
-  if(cut<25){cut=rest.lastIndexOf(' ',limit);if(cut<25)cut=limit}
+  if(cut<35){cut=rest.lastIndexOf(' ',limit);if(cut<35)cut=limit}
   out.push(rest.slice(0,cut).trim());rest=rest.slice(cut).trim();
  }
  return out.filter(Boolean);
@@ -2932,13 +2932,13 @@ function playBlob8(blob,gen){
   voiceEl.src=url;voiceEl.muted=false;
   var baseVol=window.__voiceVol==null?1:window.__voiceVol;
   voiceEl.volume=baseVol;
-  /* v21 clean ending: fade last 120ms so TTS tail/reverb does not ring
+  /* v21 clean ending: fade last 70ms so TTS tail/reverb does not ring
      into the mic as an 'aaa' echo artifact. */
   var fadeIv=setInterval(function(){
    try{
     if(voiceEl.duration&&isFinite(voiceEl.duration)){
      var remain=voiceEl.duration-voiceEl.currentTime;
-     if(remain<0.12)voiceEl.volume=Math.max(0,baseVol*(remain/0.12));
+     if(remain<0.07)voiceEl.volume=Math.max(0,baseVol*(remain/0.07));
     }
    }catch(e){}
   },30);
@@ -3006,10 +3006,13 @@ async function speak8(text,isGreeting,langHint){
   };
   try{
    var sp=parts8(rest);
+   var nextSrv=serverOne(sp[0]);
    for(var i=0;i<sp.length;i++){
     if(finished||gen!==speakGen8)return;
     remaining=sp.slice(i).join(' ');
-    var blob=await serverOne(sp[i]);
+    var blob=await nextSrv;
+    nextSrv=(i+1<sp.length)?serverOne(sp[i+1]):null;
+    if(nextSrv)nextSrv.catch(function(){});
     var ok=await playBlob8(blob,gen);
     if(!ok)throw new Error('server audio blocked');
    }
@@ -3056,7 +3059,7 @@ async function speak8(text,isGreeting,langHint){
       automatically in the device voice and locks it for the session. */
    if(window.__edgeDead8)return Promise.resolve(null);
    var tryEdge=function(){return Promise.race([edgeSynth(parts[i],tl),
-    new Promise(function(_,rej){setTimeout(function(){rej(new Error('edge slow'))},4000)})])};
+    new Promise(function(_,rej){setTimeout(function(){rej(new Error('edge slow'))},2600)})])};
    return tryEdge()
     .then(function(b){if(b)window.__ttsCache[ck]=b;return b})
     .catch(function(){return null});
