@@ -2841,7 +2841,7 @@ try{if(window.__avatarTest)window.__avatarTest.ask=ask;}catch(e){}
 (function(){
 'use strict';
 var WORKER='https://cogitolearn-answer.marbdalftah72.workers.dev';
-var VERSION='v8.1-20261218';
+var VERSION='v9-20261218-server-voice';
 
 /* kill competing recognizers / UI */
 try{if(rec){var _r=rec;rec=null;_r.onend=null;_r.onerror=null;_r.onresult=null;try{_r.abort()}catch(e){}}}catch(e){}
@@ -2883,7 +2883,7 @@ function answerOk8(a,lang){
 /* ---------- speech out: one persistent unlocked element ---------- */
 var voiceEl=window.__voiceEl||document.createElement('audio');
 voiceEl.preload='auto';voiceEl.playsInline=true;voiceEl.setAttribute('playsinline','');
-window.__voiceEl=voiceEl;
+window.__voiceEl=voiceEl;voiceEl.style.display='none';try{document.body.appendChild(voiceEl)}catch(e){}
 var SILENT='data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQAAAAA=';
 var audioReady=false,speakGen8=0,pending8=null;
 function unlock8(){
@@ -2934,8 +2934,8 @@ function playBlob8(blob,gen){
    try{URL.revokeObjectURL(url)}catch(e){}resolve(ok)};
   voiceEl.src=url;voiceEl.muted=false;
   voiceEl.volume=window.__voiceVol==null?1:window.__voiceVol;
-  voiceEl.playbackRate=window.__voiceRate||1;
-  try{voiceEl.preservesPitch=true}catch(e){}
+  var isMp3=blob.type&&blob.type.indexOf('mpeg')>=0;voiceEl.playbackRate=isMp3?0.88:(window.__voiceRate||1);
+  try{voiceEl.preservesPitch=!isMp3}catch(e){}
   window.__liveVoiceAudio=voiceEl;
   voiceEl.onplaying=function(){try{startMove()}catch(e){}status8('بيتكلم…')};
   voiceEl.onended=function(){finish(true)};
@@ -2976,15 +2976,26 @@ async function speak8(text,isGreeting,langHint){
   if(finished||gen!==speakGen8)return;
   var audible=(!voiceEl.paused&&voiceEl.currentTime>0)||(window.speechSynthesis&&speechSynthesis.speaking);
   if(!audible)fallbackSpeak();
- },4500);
+ },9000);
  try{
   var parts=parts8(text),tl=lang;
+  var serverSynth=function(t){
+   return fetch(WORKER+'/tts',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({text:t,lang:tl})}).then(function(r){
+     if(!r.ok)throw new Error('tts '+r.status);return r.blob();
+    }).then(function(b){if(!b||b.size<800)throw new Error('tts empty');return b});
+  };
   var fetchPart=function(i){
    if(i>=parts.length)return null;
    return Promise.race([
-    edgeSynth(parts[i],tl),
-    new Promise(function(_,rej){setTimeout(function(){rej(new Error('tts slow'))},4000)})
-   ]).catch(function(){return null});
+    serverSynth(parts[i]),
+    new Promise(function(_,rej){setTimeout(function(){rej(new Error('tts slow'))},7000)})
+   ]).catch(function(){
+    return Promise.race([
+     edgeSynth(parts[i],tl),
+     new Promise(function(_,rej){setTimeout(function(){rej(new Error('edge slow'))},4000)})
+    ]).catch(function(){return null});
+   });
   };
   var nextBlob=fetchPart(0);
   for(var i=0;i<parts.length;i++){
@@ -3286,6 +3297,5 @@ try{if(window.__avatarTest){window.__avatarTest.ask=ask8;
 /* start / switch to silent mic */
 if(listening&&!speaking)startRec8();else autoStart8();
 })();
-
 </script>
 </body></html>
