@@ -2828,8 +2828,6 @@ try{if(window.__avatarTest)window.__avatarTest.ask=ask;}catch(e){}
 })();
 </script>
 <script>
-
-
 /* ===== v8 consolidated runtime (2026-12-18) =====
    One owner for mic/ask/speak. Older layers remain for assets/file extraction,
    but their competing Google recognizer, ask wrappers and speak paths are
@@ -2841,7 +2839,14 @@ try{if(window.__avatarTest)window.__avatarTest.ask=ask;}catch(e){}
 (function(){
 'use strict';
 var WORKER='https://cogitolearn-answer.marbdalftah72.workers.dev';
-var VERSION='v20-20261218-male-only';
+var VERSION='v21-20261218-doctor-male-noecho';
+/* v21 NO FEMALE EVER: device speechSynthesis is disabled as a voice source.
+   Older layers could pick an unnamed/default (female) device voice, and
+   name matching has holes (Amanda/Erica contain male substrings). The only
+   voices allowed: Edge Shakir/Christopher (doctor-like, pitch -30Hz) in page
+   or server, then Gemini Charon (male) on server. Silence beats female. */
+try{deviceSpeak=function(text,lang,done){if(done)done()}}catch(e){}
+try{window.__voiceMode8='doctor-male-only'}catch(e){}
 
 /* kill competing recognizers / UI */
 try{if(rec){var _r=rec;rec=null;_r.onend=null;_r.onerror=null;_r.onresult=null;try{_r.abort()}catch(e){}}}catch(e){}
@@ -2925,7 +2930,20 @@ function playBlob8(blob,gen){
    voiceEl.onended=null;voiceEl.onerror=null;voiceEl.onplaying=null;
    try{URL.revokeObjectURL(url)}catch(e){}resolve(ok)};
   voiceEl.src=url;voiceEl.muted=false;
-  voiceEl.volume=window.__voiceVol==null?1:window.__voiceVol;
+  var baseVol=window.__voiceVol==null?1:window.__voiceVol;
+  voiceEl.volume=baseVol;
+  /* v21 clean ending: fade last 120ms so TTS tail/reverb does not ring
+     into the mic as an 'aaa' echo artifact. */
+  var fadeIv=setInterval(function(){
+   try{
+    if(voiceEl.duration&&isFinite(voiceEl.duration)){
+     var remain=voiceEl.duration-voiceEl.currentTime;
+     if(remain<0.12)voiceEl.volume=Math.max(0,baseVol*(remain/0.12));
+    }
+   }catch(e){}
+  },30);
+  var _finish0=finish;finish=function(ok){clearInterval(fadeIv);
+   try{voiceEl.pause();voiceEl.volume=baseVol}catch(e){}_finish0(ok)};
   voiceEl.playbackRate=1;try{voiceEl.preservesPitch=true}catch(e){}
   window.__liveVoiceAudio=voiceEl;
   voiceEl.onplaying=function(){try{startMove()}catch(e){}status8('بيتكلم…')};
@@ -2952,10 +2970,14 @@ async function speak8(text,isGreeting,langHint){
  var realDone=function(){
   if(finished||gen!==speakGen8)return;finished=true;
   clearTimeout(watchdog);clearTimeout(hardCap);
-  speaking=false;window.__busy=false;window.__resumeAt=Date.now()+500;
+  speaking=false;window.__busy=false;
+  /* v21 anti-'aaa': mic stays deaf 1.4s after speech, pre-roll cleared,
+     echo guard blocks capture while speaker tail dies in the room. */
+  window.__resumeAt=Date.now()+1400;window.__echoGuardUntil=Date.now()+1900;
+  capturing=false;pcm=[];preRoll=[];
   try{stopMove()}catch(e){}
   status8(listening?'🔴 سامعك — اتكلم دلوقتي':'جاهز',!!listening);
-  if(listening)setTimeout(function(){if(!speaking&&!window.__busy)startRec8()},500);
+  if(listening)setTimeout(function(){if(!speaking&&!window.__busy)startRec8()},1400);
  };
  var fallbackSpeak=async function(fromText){
   if(fellBack8||finished||gen!==speakGen8)return;fellBack8=true;
@@ -2994,15 +3016,10 @@ async function speak8(text,isGreeting,langHint){
    realDone();return;
   }catch(e){
    if(finished||gen!==speakGen8)return;
-   window.__voiceMode8='device-known-male-only';
-   try{
-    deviceSpeak(remaining,lang==='en'?'en-US':'ar-EG',function(){realDone()});
-    setTimeout(function(){
-     if(finished||gen!==speakGen8)return;
-     if(!(window.speechSynthesis&&(speechSynthesis.speaking||speechSynthesis.pending))){
-      pending8={text:remaining,lang:lang};realDone();}
-    },4000);
-   }catch(e2){pending8={text:remaining,lang:lang};realDone()}
+   /* v21: server male voices failed -> stay silent, retry SAME male
+      server voice on next tap. NEVER device/default/female voice. */
+   window.__voiceMode8='doctor-male-only-silent-retry';
+   pending8={text:remaining,lang:lang};realDone();
   }
  };
  var watchdog=setTimeout(function(){
@@ -3229,7 +3246,7 @@ async function ensureMicReal8(){
   var mute=audioCtx.createGain();mute.gain.value=0;
   src.connect(processor);processor.connect(mute);mute.connect(audioCtx.destination);
   processor.onaudioprocess=function(ev){
-   if(speaking||transcribing||window.__busy)return;
+   if(speaking||transcribing||window.__busy||Date.now()<(window.__echoGuardUntil||0))return;
    var data=ev.inputBuffer.getChannelData(0);
    if(capturing)pcm.push(new Float32Array(data));
    else{preRoll.push(new Float32Array(data));if(preRoll.length>5)preRoll.shift()}
@@ -3283,6 +3300,10 @@ async function finish8(){
   var heard=String(d.language||'').toLowerCase();
   var voiceLang=(want==='ar'||want==='en')?want:(/[\u0600-\u06ff]/.test(text)?'ar':(/[A-Za-z]/.test(text)?'en':(heard.indexOf('en')===0?'en':'ar')));
   if(/^(شكرا(ً)? للمشاهدة|thanks for watching|thank you for watching|اشتركوا في القناة|subscribe|you|thank you)[.!؟\s]*$/i.test(text))text='';
+  /* v21: reject speaker-tail echo transcribed as filler vowel noise */
+  if(/^[اآأإه\s.!؟?،,]+$/.test(text)||/^(a+|ah+|uh+|um+|eh+|hmm+)[.!?\s]*$/i.test(text))text='';
+  if(text&&window.__lastSpoken&&text.length<25&&
+     window.__lastSpoken.indexOf(text.toLowerCase().replace(/[.!؟?]+$/,''))>=0)text='';
   transcribing=false;
   if(!text){window.__busy=false;status8('🔴 سامعك — اتكلم دلوقتي',true);return}
   var qEl=$('q');if(qEl)qEl.value=text;
@@ -3299,6 +3320,8 @@ function vad8(){
   teardownMic8();startRec8();return;
  }
  var level=rms8(),now=Date.now();
+ if(now<(window.__echoGuardUntil||0)){capturing=false;pcm=[];preRoll=[];
+  noise=noise*0.95+Math.min(level,0.05)*0.05;return}
  if(!capturing){
   noise=noise*0.95+Math.min(level,0.05)*0.05;
   if(level>Math.max(0.018,noise*3.0)){
@@ -3318,6 +3341,7 @@ function startRec8(){
  ensureMic8().then(function(ok){
   startPending8=false;
   if(!ok||!listening||speaking||vadTimer)return;
+  capturing=false;pcm=[];preRoll=[];
   if(audioCtx&&audioCtx.state==='suspended')audioCtx.resume().catch(function(){});
   status8('🔴 سامعك — اتكلم دلوقتي',true);
   vadTimer=setInterval(vad8,50);
@@ -3381,7 +3405,7 @@ document.addEventListener('visibilitychange',function(){
  if(!document.hidden&&listening&&!speaking&&!window.__busy)startRec8();});
 window.COGITO_V8={version:VERSION,singleRuntime:true,defaultArabic:true,
  silentMic:true,googleRecognition:false,spokenAnswers:true,apiBox:false,
- hearButton:false,autoSpeak:true,continuousListening:true};
+ hearButton:false,autoSpeak:true,continuousListening:true,doctorMaleOnly:true,femaleVoice:false,deviceVoice:false,echoGuard:true};
 try{if(window.__avatarTest){window.__avatarTest.ask=ask8;
  window.__avatarTest.speak=speak8;window.__avatarTest.startRec=startRec8;}}catch(e){}
 try{var pc=document.createElement('link');pc.rel='preconnect';pc.href=WORKER;document.head.appendChild(pc);
@@ -3392,5 +3416,6 @@ try{var pc=document.createElement('link');pc.rel='preconnect';pc.href=WORKER;doc
 /* start / switch to silent mic */
 if(listening&&!speaking)startRec8();else autoStart8();
 })();
+
 </script>
 </body></html>
