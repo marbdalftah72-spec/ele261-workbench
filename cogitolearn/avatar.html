@@ -2851,7 +2851,7 @@ try{if(window.__avatarTest)window.__avatarTest.ask=ask;}catch(e){}
 (function(){
 'use strict';
 var WORKER='https://cogitolearn-answer.marbdalftah72.workers.dev';
-var VERSION='v12-20261218-parallel';
+var VERSION='v13-20261218-langlock-fast';
 
 /* kill competing recognizers / UI */
 try{if(rec){var _r=rec;rec=null;_r.onend=null;_r.onerror=null;_r.onresult=null;try{_r.abort()}catch(e){}}}catch(e){}
@@ -2887,7 +2887,7 @@ function selected8(){var s=$('lang');if(!s)return'ar';return s.value==='en-US'?'
 function answerOk8(a,lang){
  var ar=(String(a).match(/[\u0600-\u06ff]/g)||[]).length,la=(String(a).match(/[A-Za-z]/g)||[]).length;
  if(ar+la<10)return true;
- return lang==='ar'?ar>=Math.max(4,la*0.45):la>=ar*2.5;
+ return lang==='ar'?(ar>=8&&ar>=la*0.8):la>=Math.max(8,ar*3);
 }
 
 /* ---------- speech out: one persistent unlocked element ---------- */
@@ -2961,6 +2961,7 @@ function playBlob8(blob,gen){
 }
 async function speak8(text,isGreeting,langHint){
  text=clean8(text);if(!text)text='تمام.';
+ if(text.length>650){var cut=text.slice(0,650);var sp=Math.max(cut.lastIndexOf('.'),cut.lastIndexOf('؟'),cut.lastIndexOf('!'));text=(sp>200?cut.slice(0,sp+1):cut).trim();}
  var lang=(langHint==='ar'||langHint==='en')?langHint:langOfText(text);
  var gen=++speakGen8;
  window.__lastSpoken=text.toLowerCase();window.__busy=true;window.__busySince=Date.now();
@@ -2987,7 +2988,7 @@ async function speak8(text,isGreeting,langHint){
   if(finished||gen!==speakGen8)return;
   var audible=!voiceEl.paused||(window.speechSynthesis&&speechSynthesis.speaking);
   if(!audible)fallbackSpeak();
- },9000);
+ },3500);
  /* hard cap: a stuck utterance must never leave speaking=true (deaf avatar) */
  var hardCap=setTimeout(function(){
   if(finished||gen!==speakGen8)return;
@@ -3000,7 +3001,7 @@ async function speak8(text,isGreeting,langHint){
   var parts=parts8(text),tl=lang;
   var serverSynth=function(t){
    var ctl=('AbortController'in window)?new AbortController():null;
-   var tm=ctl?setTimeout(function(){ctl.abort()},10000):null;
+   var tm=ctl?setTimeout(function(){ctl.abort()},4500):null;
    return fetch(WORKER+'/tts',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({text:t,lang:tl}),signal:ctl?ctl.signal:undefined}).then(function(r){
      if(!r.ok)throw new Error('tts '+r.status);return r.blob();
@@ -3027,9 +3028,9 @@ async function speak8(text,isGreeting,langHint){
    };
    return firstBlob([
     Promise.race([serverSynth(parts[i]),
-     new Promise(function(_,rej){setTimeout(function(){rej(new Error('tts slow'))},9500)})]),
+     new Promise(function(_,rej){setTimeout(function(){rej(new Error('tts slow'))},4000)})]),
     Promise.race([edgeSynth(parts[i],tl),
-     new Promise(function(_,rej){setTimeout(function(){rej(new Error('edge slow'))},6000)})])
+     new Promise(function(_,rej){setTimeout(function(){rej(new Error('edge slow'))},3500)})])
    ]).then(function(b){if(b)window.__ttsCache[ck]=b;return b});
   };
   var nextBlob=fetchPart(0);
@@ -3102,8 +3103,8 @@ var seq8=0;
 async function ask8(q,voiceLang){
  q=String(q||'').trim();if(!q)return;
  var my=++seq8;
- var lang=explicit8(q)||((voiceLang==='ar'||voiceLang==='en')?voiceLang:
-   ((window.__userChangedLang8&&selected8()!=='auto')?selected8():langOfText(q)));
+ var scriptLang=/[\u0600-\u06ff]/.test(q)?'ar':(/[A-Za-z]/.test(q)?(langOfText(q)==='ar'?'ar':'en'):((voiceLang==='ar'||voiceLang==='en')?voiceLang:'ar'));
+ var lang=explicit8(q)||scriptLang; /* language of the actual question always wins */
  window.__busy=true;window.__busySince=Date.now();
  var ansEl=$('ans');
  var inst=instant8(q,lang);
@@ -3125,16 +3126,25 @@ async function ask8(q,voiceLang){
  var history=(window.__turns||[]).slice(-2).map(function(t){
   return{q:String(t.q).slice(0,500),a:String(t.a).slice(0,800)}});
  var a=null,provider='local';
- try{
+ var tryWorker=async function(qq){
   var ctl=('AbortController'in window)?new AbortController():null;
-  var timer=ctl?setTimeout(function(){ctl.abort()},13000):null;
-  var res=await fetch(WORKER,{method:'POST',headers:{'Content-Type':'application/json'},
-   body:JSON.stringify({question:q,lang:lang,evidence:ev.evidence,sourceName:ev.sourceName,history:history}),
-   signal:ctl?ctl.signal:undefined});
-  if(res.ok){var d=await res.json();if(timer)clearTimeout(timer);
-   if(d&&typeof d.answer==='string'&&d.answer.trim()&&answerOk8(d.answer,lang)){
-    a=d.answer.trim();provider=d.provider||'api';}}
- }catch(e){}
+  var timer=ctl?setTimeout(function(){ctl.abort()},9000):null;
+  try{
+   var res=await fetch(WORKER,{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({question:qq,lang:lang,short:true,maxSentences:3,evidence:ev.evidence,sourceName:ev.sourceName,history:history}),
+    signal:ctl?ctl.signal:undefined});
+   if(!res.ok)return null;
+   var d=await res.json();
+   return (d&&typeof d.answer==='string'&&d.answer.trim())?d:null;
+  }catch(e){return null}finally{if(timer)clearTimeout(timer)}
+ };
+ var d1=await tryWorker(q);
+ if(d1&&answerOk8(d1.answer,lang)){a=d1.answer.trim();provider=d1.provider||'api';}
+ else if(d1){ /* wrong language: one correction retry, never speak it */
+  var fixQ=q+(lang==='ar'?'\nأجب بالعربية فقط، في ثلاث جمل قصيرة كحد أقصى.':'\nAnswer in English only, in at most three short sentences.');
+  var d2=await tryWorker(fixQ);
+  if(d2&&answerOk8(d2.answer,lang)){a=d2.answer.trim();provider=(d2.provider||'api')+'-langretry';}
+ }
  if(my!==seq8)return;
  if(!a){
   try{a=answer(q)}catch(e){a=null}
@@ -3240,7 +3250,7 @@ async function finish8(){
  status8('بفكّر…',true);
  try{
   var wav=wav8();pcm=[];
-  var want=selected8(); /* ar default, en, or auto */
+  var want='auto'; /* NEVER force selector language on Whisper: auto-detect spoken language */
   var ctl=('AbortController'in window)?new AbortController():null;
   var timer=ctl?setTimeout(function(){ctl.abort()},15000):null;
   var r=await fetch(WORKER+'/transcribe'+(want==='auto'?'':'?lang='+want),
@@ -3250,12 +3260,7 @@ async function finish8(){
   var d=await r.json();if(timer)clearTimeout(timer);
   var text=String(d.text||'').trim();
   var heard=String(d.language||'').toLowerCase();
-  var voiceLang=want==='auto'?(heard.indexOf('en')===0?'en':'ar'):want;
-  /* if forced-language transcript came back in the other script, trust script+heard */
-  if(want!=='auto'&&heard&&heard.indexOf(want)!==0&&
-     ((heard.indexOf('en')===0&&! /[\u0600-\u06ff]/.test(text))||
-      (heard.indexOf('ar')===0&&!/[A-Za-z]/.test(text))))
-   voiceLang=heard.indexOf('en')===0?'en':'ar';
+  var voiceLang=/[\u0600-\u06ff]/.test(text)?'ar':(/[A-Za-z]/.test(text)?'en':(heard.indexOf('en')===0?'en':'ar'));
   if(/^(شكرا(ً)? للمشاهدة|thanks for watching|thank you for watching|اشتركوا في القناة|subscribe|you|thank you)[.!؟\s]*$/i.test(text))text='';
   transcribing=false;
   if(!text){window.__busy=false;status8('🔴 سامعك — اتكلم دلوقتي',true);return}
@@ -3282,7 +3287,7 @@ function vad8(){
   }
  }else{
   if(level>Math.max(0.013,noise*2.0))loudAt=now;
-  if(now-loudAt>900||now-speechAt>20000)finish8();
+  if(now-loudAt>700||now-speechAt>20000)finish8();
  }
 }
 var startPending8=false;
