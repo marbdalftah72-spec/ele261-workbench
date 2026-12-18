@@ -2851,7 +2851,7 @@ try{if(window.__avatarTest)window.__avatarTest.ask=ask;}catch(e){}
 (function(){
 'use strict';
 var WORKER='https://cogitolearn-answer.marbdalftah72.workers.dev';
-var VERSION='v13-20261218-langlock-fast';
+var VERSION='v14-20261218-langlock-fast-retry';
 
 /* kill competing recognizers / UI */
 try{if(rec){var _r=rec;rec=null;_r.onend=null;_r.onerror=null;_r.onresult=null;try{_r.abort()}catch(e){}}}catch(e){}
@@ -3128,7 +3128,7 @@ async function ask8(q,voiceLang){
  var a=null,provider='local';
  var tryWorker=async function(qq){
   var ctl=('AbortController'in window)?new AbortController():null;
-  var timer=ctl?setTimeout(function(){ctl.abort()},9000):null;
+  var timer=ctl?setTimeout(function(){ctl.abort()},7000):null;
   try{
    var res=await fetch(WORKER,{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({question:qq,lang:lang,short:true,maxSentences:3,evidence:ev.evidence,sourceName:ev.sourceName,history:history}),
@@ -3139,6 +3139,7 @@ async function ask8(q,voiceLang){
   }catch(e){return null}finally{if(timer)clearTimeout(timer)}
  };
  var d1=await tryWorker(q);
+ if(!d1){await new Promise(function(r){setTimeout(r,200)});d1=await tryWorker(q);}
  if(d1&&answerOk8(d1.answer,lang)){a=d1.answer.trim();provider=d1.provider||'api';}
  else if(d1){ /* wrong language: one correction retry, never speak it */
   var fixQ=q+(lang==='ar'?'\nأجب بالعربية فقط، في ثلاث جمل قصيرة كحد أقصى.':'\nAnswer in English only, in at most three short sentences.');
@@ -3252,7 +3253,7 @@ async function finish8(){
   var wav=wav8();pcm=[];
   var want='auto'; /* NEVER force selector language on Whisper: auto-detect spoken language */
   var ctl=('AbortController'in window)?new AbortController():null;
-  var timer=ctl?setTimeout(function(){ctl.abort()},15000):null;
+  var timer=ctl?setTimeout(function(){ctl.abort()},10000):null;
   var r=await fetch(WORKER+'/transcribe'+(want==='auto'?'':'?lang='+want),
    {method:'POST',headers:{'Content-Type':'audio/wav'},body:wav,
     signal:ctl?ctl.signal:undefined});
