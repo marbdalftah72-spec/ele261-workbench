@@ -344,7 +344,7 @@ async function edgeSynth(text,tl){if(Date.now()<__edgeDownUntil)throw new Error(
     +'&ConnectionId='+id+'&Sec-MS-GEC='+(await __edgeGec())+'&Sec-MS-GEC-Version=1-143.0.3650.75';
   const blob=await new Promise((resolve,reject)=>{
     const ws=new WebSocket(url);ws.binaryType='arraybuffer';const chunks=[];
-    const to=setTimeout(()=>{try{ws.close()}catch(e){}__edgeDownUntil=Date.now()+30000;reject(new Error('edge timeout'))},9000);
+    const to=setTimeout(()=>{try{ws.close()}catch(e){}__edgeDownUntil=Date.now()+30000;reject(new Error('edge timeout'))},6000);
     ws.onopen=()=>{const ts=new Date().toISOString();
       ws.send('X-Timestamp:'+ts+'\r\nContent-Type:application/json; charset=utf-8\r\nPath:speech.config\r\n\r\n'
         +'{"context":{"synthesis":{"audio":{"metadataoptions":{"sentenceBoundaryEnabled":"false","wordBoundaryEnabled":"false"},"outputFormat":"audio-24khz-48kbitrate-mono-mp3"}}}}');
@@ -365,6 +365,8 @@ async function ttsSpeak(text,lang,done){
     while(rest.length>180){let cut=rest.lastIndexOf(' ',180);if(cut<60)cut=180;
       out.push(rest.slice(0,cut));rest=rest.slice(cut).trim()}
     if(rest)out.push(rest);return out});
+  if(parts.length&&parts[0].length>90){let cut=parts[0].lastIndexOf(' ',90);if(cut<40)cut=90;
+    parts.splice(0,1,parts[0].slice(0,cut),parts[0].slice(cut).trim());}
   window.__voiceMode='edge-'+tl;
   let i=0,failed=0,nextBlob=null;
   const fetchPart=async idx=>{try{return await edgeSynth(parts[idx],tl)}catch(e){return null}};
@@ -475,6 +477,8 @@ function startRec(){
     if(fin){gotFinal=true;const now=Date.now();
       if(fin===lastFinal&&now-lastFinalAt<3000)return;
       lastFinal=fin;lastFinalAt=now;
+      if($('lang').value==='auto'){const _ar=(fin.match(/[\u0600-\u06ff]/g)||[]).length,_la=(fin.match(/[A-Za-z]/g)||[]).length;
+        if(_ar>=2&&_ar>=_la*0.3)recLang='ar-EG';else if(_la>=3&&_la>_ar*2)recLang='en-US';}
       $('q').value=fin;setStatus('سمعت: '+fin.slice(0,40),true);ask(fin)}};
   rec.onerror=e=>{
     if(e.error==='not-allowed'||e.error==='service-not-allowed'){
@@ -488,8 +492,9 @@ function startRec(){
     }};
   rec.onend=()=>{if(rec===myRec)rec=null;
     if(listening&&!speaking){
-      // In auto mode alternate language each finished session (never mid-speech).
-      if($('lang').value==='auto'&&!gotFinal)recLang=recLang==='ar-EG'?'en-US':'ar-EG';
+      // Auto mode is STICKY: never flip language on a silent session (that made
+      // Arabic speech land in the English recognizer and vice versa).
+      // recLang only follows the script of the last real transcript (onresult).
       clearTimeout(restartT);restartT=setTimeout(startRec,window.__recRestartDelay||300);window.__recRestartDelay=0}};
   try{rec.start()}catch(e){rec=null;clearTimeout(restartT);restartT=setTimeout(startRec,600)}
 }
@@ -1580,18 +1585,14 @@ window.COGITO_VOICE_FIX={googleFemaleRemoved:true,arabic:'ar-EG-ShakirNeural',en
     return '';
   }
   function getEndpoint() {
-    try {
-      var q = new URLSearchParams(location.search).get('api');
-      if (q) { var v = validEndpoint(q); if (v) { try { localStorage.setItem('cogito.apiUrl', v); } catch (e) {} return v; } }
-    } catch (e) {}
-    try { var s = validEndpoint(localStorage.getItem('cogito.apiUrl')); if (s) return s; } catch (e) {}
+    // Hardcoded worker only. No settings box, no ?api=, no localStorage override:
+    // a stale saved endpoint must never slow or break answers.
+    try { localStorage.removeItem('cogito.apiUrl'); } catch (e) {}
     return validEndpoint(W.COGITO_API_URL);
   }
-  function setEndpoint(u) {
-    var v = validEndpoint(u);
-    try { if (v) localStorage.setItem('cogito.apiUrl', v); else localStorage.removeItem('cogito.apiUrl'); } catch (e) {}
-    return v;
-  }
+  function setEndpoint(u) { return getEndpoint(); }
+  // Warm the worker connection so the first question does not pay DNS+TLS.
+  try { fetch(getEndpoint(), { method: 'GET' }).catch(function () {}); } catch (e) {}
 
   /* ---------- language matching ---------- */
   function detectLang(text) {
@@ -1615,7 +1616,7 @@ window.COGITO_VOICE_FIX={googleFemaleRemoved:true,arabic:'ar-EG-ShakirNeural',en
     var ar = (String(answer).match(/[\u0600-\u06FF]/g) || []).length;
     var la = (String(answer).match(/[A-Za-z]/g) || []).length;
     if (ar + la < 12) return true;
-    return lang === 'ar' ? ar >= la * 0.5 : la >= ar * 2;
+    return lang === 'ar' ? ar >= la : la >= ar * 3;
   }
 
   /* ---------- stable single male voice ---------- */
@@ -1663,7 +1664,7 @@ window.COGITO_VOICE_FIX={googleFemaleRemoved:true,arabic:'ar-EG-ShakirNeural',en
         var text = '';
         for (var i = 0; i < ranked.length; i++) {
           var c = String(ranked[i][2]);
-          if (text.length + c.length > 7000) break;
+          if (text.length + c.length > 4500) break;
           text += (text ? '\n' : '') + c;
         }
         if (text) {
@@ -1690,7 +1691,7 @@ window.COGITO_VOICE_FIX={googleFemaleRemoved:true,arabic:'ar-EG-ShakirNeural',en
     var started = Date.now();
     for (var attempt = 0; attempt < 2; attempt++) {
       var ctl = ('AbortController' in W) ? new AbortController() : null;
-      var timer = ctl ? setTimeout(function () { ctl.abort(); }, 22000) : null;
+      var timer = ctl ? setTimeout(function () { ctl.abort(); }, 12000) : null;
       try {
         var res = await fetch(endpoint, {
           method: 'POST',
@@ -1708,7 +1709,7 @@ window.COGITO_VOICE_FIX={googleFemaleRemoved:true,arabic:'ar-EG-ShakirNeural',en
         // Retry once only on a fast network failure; a slow timeout goes
         // straight to the local fallback so the avatar never hangs silent.
         if (attempt === 0 && Date.now() - started < 3000) {
-          await new Promise(function (r) { setTimeout(r, 700); });
+          await new Promise(function (r) { setTimeout(r, 250); });
           continue;
         }
         return null;
@@ -1761,7 +1762,7 @@ window.COGITO_VOICE_FIX={googleFemaleRemoved:true,arabic:'ar-EG-ShakirNeural',en
       if (ansEl) ansEl.textContent = lang === 'en' ? 'Thinking…' : 'بفكّر في الإجابة…';
       if (stEl) stEl.textContent = lang === 'en' ? 'Thinking…' : 'بفكّر…';
       var ev = buildEvidence(q);
-      var history = (W.__turns || []).slice(-4).map(function (t) {
+      var history = (W.__turns || []).slice(-2).map(function (t) {
         return { q: String(t.q).slice(0, 500), a: String(t.a).slice(0, 800) };
       });
       var data = await askApi(endpoint, {
@@ -1782,6 +1783,7 @@ window.COGITO_VOICE_FIX={googleFemaleRemoved:true,arabic:'ar-EG-ShakirNeural',en
 
     if (!a) {
       try { a = answer(q); } catch (e) { a = null; }
+      if (a && !answerLangOk(a, lang)) a = null; // never speak the wrong language
       provider = 'local-fallback';
       if (!a) {
         a = lang === 'en'
