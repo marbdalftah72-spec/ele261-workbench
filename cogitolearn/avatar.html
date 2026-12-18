@@ -395,13 +395,13 @@ async function deviceSpeak(text,lang,done){
     const chunks=chunkText(text);let left=chunks.length;
     currentUtterances=chunks.map(part=>{
       const u=new SpeechSynthesisUtterance(part);
-      if(voice)u.voice=voice;u.lang=(voice&&voice.lang)||lang;u.rate=.82*(window.__voiceRate||1);u.pitch=.55;u.volume=window.__voiceVol??1;
+      if(voice)u.voice=voice;u.lang=(voice&&voice.lang)||lang;u.rate=.98*(window.__voiceRate||1);u.pitch=.55;u.volume=window.__voiceVol??1;
       u.onstart=()=>{startMove();$('status').textContent='بيتكلم…'};
       u.onend=()=>{if(--left<=0)finish()};u.onerror=()=>{if(--left<=0)finish()};
       return u});
     let finished=false;const finish=()=>{if(finished)return;finished=true;done()};
     speechSynthesis.cancel();
-    setTimeout(()=>currentUtterances.forEach(u=>speechSynthesis.speak(u)),120);
+    currentUtterances.forEach(u=>speechSynthesis.speak(u));
     /* unconditional cap: Chrome can leave speaking=true with no onend */
     setTimeout(()=>{try{speechSynthesis.cancel()}catch(e){}finish()},
       Math.min(45000,6000+text.length*140));
@@ -2852,7 +2852,7 @@ try{if(window.__avatarTest)window.__avatarTest.ask=ask;}catch(e){}
 (function(){
 'use strict';
 var WORKER='https://cogitolearn-answer.marbdalftah72.workers.dev';
-var VERSION='v16-20261218-speed';
+var VERSION='v17-20261218-instant-voice';
 
 /* kill competing recognizers / UI */
 try{if(rec){var _r=rec;rec=null;_r.onend=null;_r.onerror=null;_r.onresult=null;try{_r.abort()}catch(e){}}}catch(e){}
@@ -2982,7 +2982,7 @@ async function speak8(text,isGreeting,langHint){
   speaking=false;speakingSince=0;window.__busy=false;
   try{stopMove()}catch(e){}
   status8(listening?'🔴 سامعك — اتكلم دلوقتي':'جاهز',!!listening);
-  if(listening)setTimeout(function(){if(!speaking&&!window.__busy)startRec8()},500);
+  if(listening)setTimeout(function(){if(!speaking&&!window.__busy)startRec8()},150);
  };
  var realDone=function(){clearTimeout(watchdog);done()};
  var watchdog=setTimeout(function(){
@@ -2999,6 +2999,11 @@ async function speak8(text,isGreeting,langHint){
  },Math.min(60000,15000+text.length*160));
  var _rd=realDone;realDone=function(){clearTimeout(hardCap);_rd()};
  try{
+  /* v17 speed: device male voice starts instantly; server TTS (measured ~2.6s) only if no device voice */
+  try{var dv=await Promise.race([pickVoice(lang==='en'?'en-US':'ar-EG'),
+    new Promise(function(r){setTimeout(function(){r(null)},250)})]);
+   if(dv&&gen===speakGen8){fellBack8=true;window.__voiceMode='device-instant';
+    deviceSpeak(text,lang==='en'?'en-US':'ar-EG',realDone);return;}}catch(e){}
   var parts=parts8(text),tl=lang;
   var serverSynth=function(t){
    var ctl=('AbortController'in window)?new AbortController():null;
@@ -3094,6 +3099,12 @@ function instant8(q,lang){
  var cap={'مصر':'القاهرة','اليابان':'طوكيو','فرنسا':'باريس','إنجلترا':'لندن','انجلترا':'لندن','أمريكا':'واشنطن','امريكا':'واشنطن','الصين':'بكين','روسيا':'موسكو','ألمانيا':'برلين','المانيا':'برلين','إيطاليا':'روما','ايطاليا':'روما','إسبانيا':'مدريد','اسبانيا':'مدريد','السعودية':'الرياض','الإمارات':'أبو ظبي','الامارات':'أبو ظبي','الكويت':'مدينة الكويت','قطر':'الدوحة','الأردن':'عمّان','الاردن':'عمّان','لبنان':'بيروت','سوريا':'دمشق','العراق':'بغداد','المغرب':'الرباط','الجزائر':'مدينة الجزائر','تونس':'مدينة تونس','ليبيا':'طرابلس','السودان':'الخرطوم','فلسطين':'القدس','تركيا':'أنقرة','الهند':'نيودلهي','باكستان':'إسلام آباد','كندا':'أوتاوا','أستراليا':'كانبرا','استراليا':'كانبرا','البرازيل':'برازيليا'};
  if(/عاصمة|capital/i.test(s)){for(var k in cap){if(s.indexOf(k)>=0)
   return lang==='en'?('The capital is '+cap[k]+'.'):('عاصمة '+k+' هي '+cap[k]+'.');}}
+ if(/التعلم العميق|deep learning/i.test(s)&&s.length<80)
+  return lang==='en'?'Deep learning is machine learning with multi-layer neural networks that learn patterns directly from data.':'التعلم العميق هو تعلم آلي بشبكات عصبية متعددة الطبقات تتعلم الأنماط من البيانات مباشرة.';
+ if(/قانون أوم|قانون اوم|ohm/i.test(s)&&s.length<80)
+  return lang==='en'?"Ohm's law: voltage equals current times resistance, V equals I times R.":'قانون أوم: الجهد يساوي التيار مضروبًا في المقاومة.';
+ if(/الذكاء الاصطناعي|artificial intelligence/i.test(s)&&s.length<80)
+  return lang==='en'?'Artificial intelligence lets machines learn from data and perform tasks that normally need human intelligence.':'الذكاء الاصطناعي يخلي الآلات تتعلم من البيانات وتنفذ مهام تحتاج ذكاءً بشريًا عادة.';
  if(/السنة كام شهر|كم شهر|months in a year|how many months/i.test(s))
   return lang==='en'?'There are twelve months in a year.':'السنة فيها اثنا عشر شهرًا.';
  return null;
@@ -3105,7 +3116,7 @@ async function ask8(q,voiceLang){
  q=String(q||'').trim();if(!q)return;
  var my=++seq8;
  var scriptLang=/[\u0600-\u06ff]/.test(q)?'ar':(/[A-Za-z]/.test(q)?(langOfText(q)==='ar'?'ar':'en'):((voiceLang==='ar'||voiceLang==='en')?voiceLang:'ar'));
- var lang=explicit8(q)||scriptLang; /* language of the actual question always wins */
+ var lang=explicit8(q)||scriptLang; window.__lastLang=lang; /* language of the actual question always wins */
  window.__busy=true;window.__busySince=Date.now();
  var ansEl=$('ans');
  var inst=instant8(q,lang);
@@ -3121,6 +3132,8 @@ async function ask8(q,voiceLang){
    :'السعر اللحظي محتاج مصدر حي مؤرخ، فمش هخترع رقم. ابعت مصدر أو صورة بالسعر والتاريخ وأحسب لك منه.';
   if(ansEl)ansEl.textContent=pa;speak8(pa,false,lang);return;
  }
+ try{var ck='cogitoAns|'+lang+'|'+q.toLowerCase().replace(/\s+/g,' ');var cached=localStorage.getItem(ck);
+  if(cached){if(ansEl)ansEl.textContent=cached;window.__turns=window.__turns||[];window.__turns.push({q:q,a:cached});speak8(cached,false,lang);return;}}catch(e){}
  status8(lang==='en'?'Thinking…':'بفكّر…',true);
  if(ansEl)ansEl.textContent=lang==='en'?'Thinking…':'بفكّر في الإجابة…';
  var ev=evidence8(q);
@@ -3132,7 +3145,7 @@ async function ask8(q,voiceLang){
   var timer=ctl?setTimeout(function(){ctl.abort()},7000):null;
   try{
    var res=await fetch(WORKER,{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({question:qq,lang:lang,short:true,maxSentences:3,evidence:ev.evidence,sourceName:ev.sourceName,history:history}),
+    body:JSON.stringify({question:qq,lang:lang,short:true,maxSentences:2,evidence:ev.evidence,sourceName:ev.sourceName,history:history}),
     signal:ctl?ctl.signal:undefined});
    if(!res.ok)return null;
    var d=await res.json();
@@ -3161,6 +3174,7 @@ async function ask8(q,voiceLang){
   a+='\n'+(lang==='en'?'Source: ':'المصدر: ')+ev.sourceName;
  }
  window.__lastProvider=provider;
+ try{if(provider!=='local-fallback')localStorage.setItem('cogitoAns|'+lang+'|'+q.toLowerCase().replace(/\s+/g,' '),a);}catch(e){}
  window.__turns=window.__turns||[];window.__turns.push({q:q,a:a});
  if(window.__turns.length>8)window.__turns.shift();
  if(ansEl)ansEl.textContent=a;
@@ -3252,7 +3266,7 @@ async function finish8(){
  status8('بفكّر…',true);
  try{
   var wav=wav8();pcm=[];
-  var want=(window.__userChangedLang8&&selected8()!=='auto')?selected8():'auto'; /* explicit user choice locks; Arabic default does not */
+  var want=window.__userChangedLang8?selected8():(window.__lastLang||'ar'); /* v17: forced single-lang Whisper, follows last spoken language */
   var ctl=('AbortController'in window)?new AbortController():null;
   var timer=ctl?setTimeout(function(){ctl.abort()},10000):null;
   var r=await fetch(WORKER+'/transcribe'+(want==='auto'?'':'?lang='+want),
@@ -3289,7 +3303,7 @@ function vad8(){
   }
  }else{
   if(level>Math.max(0.013,noise*2.0))loudAt=now;
-  if(now-loudAt>550||now-speechAt>20000)finish8();
+  if(now-loudAt>320||now-speechAt>20000)finish8();
  }
 }
 var startPending8=false;
@@ -3301,7 +3315,7 @@ function startRec8(){
   if(!ok||!listening||speaking||vadTimer)return;
   if(audioCtx&&audioCtx.state==='suspended')audioCtx.resume().catch(function(){});
   status8('🔴 سامعك — اتكلم دلوقتي',true);
-  vadTimer=setInterval(vad8,90);
+  vadTimer=setInterval(vad8,50);
  });
 }
 function stopRec8(off){
@@ -3364,7 +3378,11 @@ window.COGITO_V8={version:VERSION,singleRuntime:true,defaultArabic:true,
  silentMic:true,googleRecognition:false,spokenAnswers:true,apiBox:false};
 try{if(window.__avatarTest){window.__avatarTest.ask=ask8;
  window.__avatarTest.speak=speak8;window.__avatarTest.startRec=startRec8;}}catch(e){}
-try{fetch(WORKER+'/',{method:'GET'}).catch(function(){})}catch(e){}
+try{var pc=document.createElement('link');pc.rel='preconnect';pc.href=WORKER;document.head.appendChild(pc);
+ fetch(WORKER+'/health').catch(function(){});
+ if(window.speechSynthesis){speechSynthesis.getVoices();
+  speechSynthesis.onvoiceschanged=function(){speechSynthesis.getVoices()};}
+ setInterval(function(){fetch(WORKER+'/health').catch(function(){})},60000);}catch(e){}
 /* start / switch to silent mic */
 if(listening&&!speaking)startRec8();else autoStart8();
 })();
