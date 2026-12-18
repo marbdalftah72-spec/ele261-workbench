@@ -1,0 +1,513 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<link rel="icon" href="data:,">
+<title>CogitoLearn Avatar</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    background: #000; color: #eef2ff;
+    font-family: system-ui, "Segoe UI", Tahoma, Arial, sans-serif;
+    min-height: 100dvh;
+    padding-bottom: max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px));
+  }
+  main { max-width: 860px; margin: 0 auto; padding: 14px 16px 28px; text-align: center; }
+  h1 { font-size: 22px; margin: 6px 0 2px; letter-spacing: .3px; }
+  .sub { color: #93a4c8; font-size: 14px; margin: 0 0 8px; }
+
+  /* ===== Face (hologram style, black background) ===== */
+  #stage { position: relative; width: min(72vw, 400px); aspect-ratio: 1; margin: 10px auto 4px; }
+  #face {
+    position: absolute; inset: 0; border-radius: 50%;
+    background: radial-gradient(circle at 50% 36%, #232b45 0%, #11172b 55%, #05070f 100%);
+    border: 2px solid rgba(110,160,255,.45);
+    box-shadow: 0 0 42px rgba(70,130,255,.35), inset 0 0 60px rgba(70,130,255,.18);
+    overflow: hidden;
+  }
+  .eye {
+    position: absolute; top: 36%; width: 13%; height: 7.5%;
+    background: #dfeaff; border-radius: 50%;
+    box-shadow: 0 0 18px rgba(150,195,255,.9);
+  }
+  .eye::after { content: ""; position: absolute; inset: 22% 30%; background: #0a1020; border-radius: 50%; }
+  #eyeR { right: 24%; } #eyeL { left: 24%; }
+  #nose { position: absolute; top: 47%; left: 50%; width: 4px; height: 11%; margin-left: -2px;
+          background: rgba(180,205,255,.35); border-radius: 3px; }
+  #mouth {
+    position: absolute; top: 64%; left: 50%; transform: translateX(-50%);
+    width: 26%; height: 10px; background: #e8a7b8; border-radius: 50%;
+    box-shadow: 0 0 14px rgba(232,167,184,.55);
+    transition: height .07s linear;
+  }
+  #ring {
+    position: absolute; inset: -6px; border-radius: 50%;
+    border: 2px dashed rgba(110,160,255,.0); pointer-events: none;
+  }
+  body.listening #ring { border-color: rgba(80,255,170,.55); animation: spin 14s linear infinite; }
+  body.speaking #face { box-shadow: 0 0 60px rgba(90,160,255,.65), inset 0 0 70px rgba(90,160,255,.3); }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { #ring { animation: none !important; } }
+
+  #status { min-height: 26px; font-size: 16px; color: #bcd0ff; margin: 8px 0 2px; }
+  #voiceInfo { font-size: 13px; color: #7e90b8; margin: 0 0 10px; min-height: 18px; }
+
+  .row { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; align-items: center; margin: 10px 0; }
+  button {
+    min-height: 48px; padding: 12px 22px; border: 0; border-radius: 14px;
+    font-size: 17px; font-family: inherit; cursor: pointer;
+    background: #1c2a4d; color: #eef2ff;
+  }
+  button:active { transform: scale(.98); }
+  #startBtn { background: #14532d; font-size: 19px; font-weight: 700; padding: 14px 30px; }
+  body.listening #startBtn { background: #7f1d1d; }
+  #askBtn { background: #1d4ed8; font-weight: 700; }
+  .toggle[aria-pressed="true"] { background: #1d4ed8; outline: 2px solid #93c5fd; }
+  #q {
+    flex: 1 1 260px; max-width: 560px; min-height: 52px; padding: 12px 16px;
+    border-radius: 14px; border: 1px solid #33477a; background: #0b1122; color: #fff;
+    font-size: 17px; font-family: inherit;
+  }
+  .fileLabel {
+    display: inline-flex; align-items: center; min-height: 48px; padding: 12px 18px;
+    border-radius: 14px; background: #1c2a4d; cursor: pointer; font-size: 16px;
+  }
+  #file { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; }
+
+  #log { max-width: 740px; margin: 16px auto 0; text-align: start; display: flex; flex-direction: column; gap: 10px; }
+  .msg { padding: 12px 16px; border-radius: 16px; line-height: 1.75; font-size: 17px; white-space: pre-wrap; word-break: break-word; }
+  .msg.user { background: #16264d; align-self: flex-start; }
+  .msg.bot  { background: #101827; border: 1px solid #26355c; align-self: stretch; }
+  .msg.warn { background: #3a2a08; border: 1px solid #8a6d1f; color: #ffe9b0; }
+  .msg .meta { display: block; margin-top: 6px; font-size: 13px; color: #8fa5cf; }
+  .msg[dir="ltr"] { text-align: left; }
+  footer { color: #5f719c; font-size: 13px; margin-top: 22px; line-height: 1.8; }
+</style>
+</head>
+<body>
+<main>
+  <h1>CogitoLearn</h1>
+  <p class="sub">اسأل بأي لغة — بالصوت أو بالكتابة</p>
+
+  <div id="stage" aria-hidden="true">
+    <div id="face">
+      <div class="eye" id="eyeR"></div>
+      <div class="eye" id="eyeL"></div>
+      <div id="nose"></div>
+      <div id="mouth"></div>
+    </div>
+    <div id="ring"></div>
+  </div>
+
+  <p id="status">اضغط «ابدأ الاستماع» مرة واحدة، وبعدها اتكلم على طول من غير أي زر</p>
+  <p id="voiceInfo"></p>
+
+  <div class="row">
+    <button id="startBtn" type="button">🎙 ابدأ الاستماع</button>
+    <button id="langAr" class="toggle" type="button" aria-pressed="true">العربية</button>
+    <button id="langEn" class="toggle" type="button" aria-pressed="false">English</button>
+    <button id="fsBtn" type="button">⛶ ملء الشاشة</button>
+  </div>
+
+  <div class="row">
+    <input id="q" type="text" placeholder="أو اكتب سؤالك هنا بأي لغة…" autocomplete="off">
+    <button id="askBtn" type="button">اسأل</button>
+    <label class="fileLabel" for="file">📎 ملف</label>
+    <input id="file" type="file" accept=".txt,.md,.csv,.json,.py,.js,.html,.css,text/*">
+  </div>
+
+  <div id="log" aria-live="polite"></div>
+
+  <footer>صوت رجالي ثابت واحد للعربي والإنجليزي — لو مفيش صوت رجالي على الجهاز، الإجابة نص فقط من غير أي صوت بديل.</footer>
+</main>
+
+<script>
+"use strict";
+/* CogitoLearn Avatar — keyless providers only. NO API keys in this page.
+   Chain: race Pollinations + Kilo in parallel (first success wins),
+   then LLM7. Honest error if all fail; one auto-retry after the
+   Pollinations 45s free limit with a visible countdown. */
+
+var $ = function (id) { return document.getElementById(id); };
+var logEl = $("log"), statusEl = $("status"), voiceInfoEl = $("voiceInfo");
+var chatHistory = [];           /* in-memory only, this session */
+var fileText = "", fileName = "";
+var busy = false, speaking = false, listeningWanted = false;
+var recLang = "ar-EG";
+var lastQuestion = "", lastQuestionAt = 0;
+
+function setStatus(t) { statusEl.textContent = t; }
+function isArabic(t) { return /[؀-ۿ]/.test(t); }
+
+function addMsg(text, cls, meta) {
+  var d = document.createElement("div");
+  d.className = "msg " + cls;
+  if (!isArabic(text)) d.setAttribute("dir", "ltr");
+  d.textContent = text;
+  if (meta) {
+    var m = document.createElement("span");
+    m.className = "meta"; m.textContent = meta;
+    d.appendChild(m);
+  }
+  logEl.appendChild(d);
+  d.scrollIntoView({ behavior: "smooth", block: "end" });
+  return d;
+}
+
+/* ================= Locked male voice (same voice ar + en) =================
+   One male voice picked once and locked for the session. Female voices
+   are excluded outright; if the device has no male voice we stay
+   text-only — never a female/default fallback. This is a device TTS
+   voice, not any person's recorded voice. */
+var MALE = ["shakir","hamed","naayf","christopher","eric","guy","david","daniel",
+            "george","ryan","brian","arthur","male","majed","tariq","khalid","omar"];
+var FEMALE = ["salma","zira","samantha","jenny","aria","sara","sarah","female",
+              "woman","laila","amira","hoda","karen","moira","fiona","veena","zira"];
+var lockedVoice = null, voiceChecked = false;
+
+function pickVoice() {
+  if (!("speechSynthesis" in window)) return null;
+  var vs = speechSynthesis.getVoices();
+  if (!vs.length) return null;
+  var best = null, bestScore = 0;
+  vs.forEach(function (v) {
+    var n = (v.name + " " + v.voiceURI).toLowerCase();
+    if (FEMALE.some(function (f) { return n.indexOf(f) !== -1; })) return;
+    if (!MALE.some(function (m) { return n.indexOf(m) !== -1; })) return;
+    var s = 50;
+    if (/^ar-EG/i.test(v.lang)) s += 20;
+    else if (/^ar/i.test(v.lang)) s += 15;
+    else if (/^en/i.test(v.lang)) s += 5;
+    if (v.localService) s += 2;
+    if (s > bestScore) { bestScore = s; best = v; }
+  });
+  return best;
+}
+function ensureVoice() {
+  if (!lockedVoice) lockedVoice = pickVoice();
+  if (lockedVoice) {
+    voiceInfoEl.textContent = "الصوت الثابت: " + lockedVoice.name + " (" + lockedVoice.lang + ")";
+  } else if (voiceChecked) {
+    voiceInfoEl.textContent = "⚠ لا يوجد صوت رجالي على هذا الجهاز — الإجابات نص فقط، بدون صوت بديل.";
+  }
+  return lockedVoice;
+}
+if ("speechSynthesis" in window) {
+  speechSynthesis.onvoiceschanged = function () { voiceChecked = true; ensureVoice(); };
+  setTimeout(function () { voiceChecked = true; ensureVoice(); }, 1200);
+} else {
+  voiceChecked = true; ensureVoice();
+}
+
+/* Mouth moves ONLY while speech is actually playing. */
+var mouthTimer = null, utterancesLeft = 0;
+function mouthAnimate(on) {
+  var m = $("mouth");
+  if (mouthTimer) { clearInterval(mouthTimer); mouthTimer = null; }
+  if (on) {
+    mouthTimer = setInterval(function () {
+      m.style.height = (8 + Math.random() * 34) + "px";
+    }, 110);
+  } else {
+    m.style.height = "10px";
+  }
+}
+function speechDone() {
+  speaking = false;
+  document.body.classList.remove("speaking");
+  mouthAnimate(false);
+  resumeListening();
+}
+function speak(text) {
+  var voice = ensureVoice();
+  if (!voice) { resumeListening(); return; }
+  pauseListening();               /* avoid hearing itself */
+  speechSynthesis.cancel();
+  var parts = text.split(/(?<=[.!؟?。])\s+/).filter(function (p) { return p.trim(); });
+  if (!parts.length) parts = [text];
+  utterancesLeft = parts.length;
+  speaking = true;
+  document.body.classList.add("speaking");
+  parts.forEach(function (part) {
+    var u = new SpeechSynthesisUtterance(part);
+    u.voice = voice;                              /* same locked voice, both languages */
+    u.lang = isArabic(part) ? "ar-EG" : "en-US";
+    u.pitch = 0.9; u.rate = 0.95;
+    u.onstart = function () { mouthAnimate(true); };
+    u.onend = u.onerror = function () {
+      utterancesLeft--;
+      if (utterancesLeft <= 0) speechDone();
+    };
+    speechSynthesis.speak(u);
+  });
+  /* Safety: if onend never fires, do not stay "speaking" forever. */
+  setTimeout(function () { if (speaking && !speechSynthesis.speaking) speechDone(); },
+             Math.max(8000, text.length * 220));
+}
+
+/* ================= Keyless providers ================= */
+function instruction(lang) {
+  return "You are the CogitoLearn teaching assistant. Answer ANY question helpfully and correctly. " +
+    "Reply ONLY in the same language as the user's question (detected: " + (lang === "ar" ? "Arabic" : "English") + "). " +
+    "Be concise for speech: at most 120 words unless the user asks for detail. Plain text, no markdown.";
+}
+function joinedPrompt(question, lang) {
+  var lines = [instruction(lang)];
+  chatHistory.slice(-6).forEach(function (h) {
+    lines.push((h.role === "user" ? "User: " : "Assistant: ") + h.content);
+  });
+  lines.push("User: " + question);
+  lines.push("Assistant:");
+  return lines.join("\n\n");
+}
+function chatMessages(question, lang) {
+  return [{ role: "system", content: instruction(lang) }]
+    .concat(chatHistory.slice(-6))
+    .concat([{ role: "user", content: question }]);
+}
+
+function postJSON(url, body, timeoutMs, outerSignal) {
+  var ctrl = new AbortController();
+  var to = setTimeout(function () { ctrl.abort(); }, timeoutMs);
+  if (outerSignal) {
+    if (outerSignal.aborted) ctrl.abort();
+    else outerSignal.addEventListener("abort", function () { ctrl.abort(); });
+  }
+  return fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+    signal: ctrl.signal
+  }).then(function (r) {
+    return r.text().then(function (txt) {
+      var j = null;
+      try { j = JSON.parse(txt); } catch (e) { /* keep null */ }
+      if (!r.ok) {
+        var code = (j && j.error && j.error.code) || ("HTTP " + r.status);
+        var err = new Error(code);
+        err.code = code; err.status = r.status;
+        throw err;
+      }
+      var content = j && j.choices && j.choices[0] && j.choices[0].message &&
+                    j.choices[0].message.content;
+      if (!content || !String(content).trim()) throw new Error("empty-reply");
+      return String(content).trim();
+    });
+  }).finally(function () { clearTimeout(to); });
+}
+
+var PROVIDERS = [
+  { id: "Pollinations", timeout: 30000, call: function (q, lang, sig) {
+      /* Single user message: system-role breaks this endpoint's model alias. */
+      return postJSON("https://text.pollinations.ai/openai",
+        { model: "openai-fast", messages: [{ role: "user", content: joinedPrompt(q, lang) }] },
+        this.timeout, sig);
+  }},
+  { id: "Kilo", timeout: 90000, call: function (q, lang, sig) {
+      return postJSON("https://ai-gateway.kilo.ai/api/v1/chat/completions",
+        { model: "nvidia/nemotron-3.5-lightning:free", messages: chatMessages(q, lang), max_tokens: 2000 },
+        this.timeout, sig);
+  }},
+  { id: "LLM7", timeout: 45000, call: function (q, lang, sig) {
+      return postJSON("https://api.llm7.io/v1/chat/completions",
+        { model: "default", messages: chatMessages(q, lang), max_tokens: 800 },
+        this.timeout, sig);
+  }}
+];
+
+function askProviders(question, lang) {
+  /* Race Pollinations + Kilo; first success wins, cancel the loser.
+     If both fail, try LLM7. */
+  var started = Date.now();
+  var errors = [];
+  var raceCtrl = new AbortController();
+
+  function attempt(p, signal) {
+    return p.call(question, lang, signal).then(function (text) {
+      return { text: text, provider: p.id, secs: ((Date.now() - started) / 1000).toFixed(1) };
+    }, function (e) {
+      errors.push(p.id + ": " + (e.code || e.message || "failed"));
+      throw e;
+    });
+  }
+  var racers = [attempt(PROVIDERS[0], raceCtrl.signal), attempt(PROVIDERS[1], raceCtrl.signal)];
+  var firstSuccess = new Promise(function (resolve, reject) {
+    var pending = racers.length;
+    racers.forEach(function (pr) {
+      pr.then(resolve, function () { if (--pending === 0) reject(new Error("race-failed")); });
+    });
+  });
+  return firstSuccess.then(function (res) {
+    raceCtrl.abort();
+    return res;
+  }, function () {
+    return attempt(PROVIDERS[2], null).catch(function () {
+      var err = new Error(errors.join(" | "));
+      err.details = errors.slice();
+      throw err;
+    });
+  });
+}
+
+/* ================= Ask flow ================= */
+function ask(rawQuestion, isRetry) {
+  var question = (rawQuestion || "").trim();
+  if (!question || busy) return;
+  var now = Date.now();
+  if (!isRetry && question === lastQuestion && now - lastQuestionAt < 4000) return;
+  lastQuestion = question; lastQuestionAt = now;
+
+  if (!isRetry) addMsg("أنت: " + question, "user");
+  busy = true;
+  setStatus("بيفكر…");
+  var lang = isArabic(question) ? "ar" : "en";
+  var full = fileText ? question + "\n\n--- FILE (" + fileName + ") ---\n" + fileText : question;
+
+  askProviders(full, lang).then(function (res) {
+    busy = false;
+    addMsg(res.text, "bot", "ردّ عبر " + res.provider + " في " + res.secs + " ثانية");
+    chatHistory.push({ role: "user", content: question }, { role: "assistant", content: res.text });
+    setStatus(listeningWanted ? "سامعك… اتكلم" : "جاهز");
+    speak(res.text);
+  }, function (err) {
+    busy = false;
+    var details = (err && err.details) ? err.details.join(" | ") : String(err && err.message || err);
+    var freeLimit = /FREE_LIMIT|402/.test(details);
+    if (freeLimit && !isRetry) {
+      var wait = 45;
+      addMsg("الخدمة المجانية وصلت لحدّها المؤقت (رد واحد كل ٤٥ ثانية). هعيد المحاولة تلقائيًا…", "warn", details);
+      var tick = function () {
+        if (wait <= 0) { setStatus("بيعيد المحاولة…"); ask(question, true); return; }
+        setStatus("إعادة المحاولة بعد " + wait + " ثانية…");
+        wait--; setTimeout(tick, 1000);
+      };
+      tick();
+    } else {
+      addMsg("⚠ كل البدائل المجانية فشلت دلوقتي. جرّب تاني بعد شوية.", "warn", details);
+      setStatus(listeningWanted ? "سامعك… اتكلم" : "جاهز");
+      resumeListening();
+    }
+  });
+}
+
+/* ================= Continuous listening =================
+   One tap grants mic permission; after that recognition runs
+   continuously and auto-restarts — no button per question.
+   Paused only while the avatar itself is speaking. */
+var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+var rec = null, recRunning = false;
+
+function buildRec() {
+  var r = new SR();
+  r.continuous = true;
+  r.interimResults = true;
+  r.lang = recLang;
+  r.onresult = function (e) {
+    var interim = "", finalText = "";
+    for (var i = e.resultIndex; i < e.results.length; i++) {
+      var t = e.results[i][0].transcript;
+      if (e.results[i].isFinal) finalText += t; else interim += t;
+    }
+    if (interim) setStatus("سامعك: " + interim);
+    if (finalText.trim() && !speaking) {
+      setStatus("بيفكر…");
+      ask(finalText.trim());
+    }
+  };
+  r.onerror = function (e) {
+    if (e.error === "not-allowed" || e.error === "service-not-allowed") {
+      listeningWanted = false;
+      document.body.classList.remove("listening");
+      $("startBtn").textContent = "🎙 ابدأ الاستماع";
+      addMsg("⚠ المتصفح رفض إذن الميكروفون. فعّل الإذن من إعدادات الموقع، أو اكتب سؤالك.", "warn");
+      setStatus("الميكروفون مقفول — الكتابة شغالة");
+    }
+    /* no-speech / aborted / network: onend will restart us */
+  };
+  r.onend = function () {
+    recRunning = false;
+    if (listeningWanted && !speaking) {
+      setTimeout(startRec, 350);
+    }
+  };
+  return r;
+}
+function startRec() {
+  if (!SR || recRunning || speaking) return;
+  try {
+    if (!rec) rec = buildRec();
+    rec.lang = recLang;
+    rec.start();
+    recRunning = true;
+  } catch (e) { /* already started */ }
+}
+function pauseListening() {
+  if (rec && recRunning) { try { rec.stop(); } catch (e) {} recRunning = false; }
+}
+function resumeListening() {
+  if (listeningWanted && !speaking) setTimeout(startRec, 300);
+}
+
+$("startBtn").addEventListener("click", function () {
+  ensureVoice();
+  if (!SR) {
+    addMsg("⚠ المتصفح ده لا يدعم الاستماع الصوتي (جرّب Chrome). الكتابة شغالة عادي.", "warn");
+    setStatus("اكتب سؤالك تحت");
+    return;
+  }
+  if (listeningWanted) {
+    listeningWanted = false;
+    pauseListening();
+    document.body.classList.remove("listening");
+    this.textContent = "🎙 ابدأ الاستماع";
+    setStatus("الاستماع وقف — اضغط للبدء من جديد");
+  } else {
+    listeningWanted = true;
+    document.body.classList.add("listening");
+    this.textContent = "⏹ وقّف الاستماع";
+    setStatus("سامعك… اتكلم على طول، من غير أي زر");
+    startRec();
+  }
+});
+
+/* Language toggle for recognition */
+function setRecLang(lang) {
+  recLang = lang;
+  $("langAr").setAttribute("aria-pressed", lang === "ar-EG" ? "true" : "false");
+  $("langEn").setAttribute("aria-pressed", lang === "en-US" ? "true" : "false");
+  if (listeningWanted) { pauseListening(); rec = null; setTimeout(startRec, 400); }
+}
+$("langAr").addEventListener("click", function () { setRecLang("ar-EG"); });
+$("langEn").addEventListener("click", function () { setRecLang("en-US"); });
+
+/* Text + file */
+$("askBtn").addEventListener("click", function () {
+  var v = $("q").value; $("q").value = ""; ask(v);
+});
+$("q").addEventListener("keydown", function (e) {
+  if (e.key === "Enter") { var v = this.value; this.value = ""; ask(v); }
+});
+$("file").addEventListener("change", function (e) {
+  var f = e.target.files[0];
+  if (!f) return;
+  f.text().then(function (t) {
+    fileText = t.slice(0, 6000); fileName = f.name;
+    addMsg("📎 ملف مرفوع: " + f.name + " — اسأل عنه دلوقتي", "warn");
+  }, function () {
+    addMsg("⚠ مقدرتش أقرأ الملف ده (جرّب ملف نصي).", "warn");
+  });
+});
+
+/* Fullscreen for the hologram pyramid */
+$("fsBtn").addEventListener("click", function () {
+  if (document.fullscreenElement) document.exitFullscreen();
+  else if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen();
+});
+
+ensureVoice();
+</script>
+</body>
+</html>
