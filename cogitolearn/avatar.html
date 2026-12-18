@@ -42,7 +42,7 @@ poster="data:image/jpeg;base64,/9j//gAQTGF2YzYyLjI4LjEwMgD/2wBDAAgICAkICQsLCwsLC
 <div class="row">
 <button id="uploadBtn">رفع ملف</button>
 <button id="holoBtn">هولوجرام</button>
-<button id="gh">GitHub</button><button id="voiceTest">اختبار الصوت</button><select id="lang" aria-label="اللغة"><option value="auto">عربي + EN</option><option value="ar-EG">عربي</option><option value="en-US">EN</option></select>
+<button id="gh">GitHub</button><button id="voiceTest">اختبار الصوت</button><select id="lang" aria-label="اللغة"><option value="auto">عربي + EN</option><option value="ar-EG" selected>عربي</option><option value="en-US">EN</option></select>
 </div>
 <input id="file" type="file" multiple accept="*/*" hidden>
 <div id="chip" role="status" aria-live="polite"></div>
@@ -2192,4 +2192,155 @@ window.COGITO_VOICE_FIX={googleFemaleRemoved:true,arabic:'ar-EG-ShakirNeural',en
   window.COGITO_V3 = { speakEveryAnswer: true, stableMaleVoice: true, whisperAutoLang: true, apiBox: false };
 })();
 
-</script></body></html>
+</script>
+<script>
+/* ===== v4: default Arabic + reliable answering (2026-12-18) =====
+   Root cause of "not answering": voice path posted audio to worker
+   /transcribe, which is not deployed (400), so spoken questions were lost.
+   v4 uses Chrome speech recognition directly (Arabic by default, user can
+   switch the language selector anytime) and adds an answer watchdog so a
+   question can never hang silent. */
+(function(){
+'use strict';
+var WORKER='https://cogitolearn-answer.marbdalftah72.workers.dev';
+try{
+  document.documentElement.lang='ar';document.documentElement.dir='rtl';
+  var sel=document.getElementById('lang');
+  if(sel&&!window.__userChangedLang){sel.value='ar-EG';}
+  if(sel)sel.addEventListener('change',function(){window.__userChangedLang=true;try{recLang=sel.value==='auto'?'ar-EG':sel.value;}catch(e){}});
+  try{recLang='ar-EG';}catch(e){}
+  var q=document.getElementById('q');if(q){q.placeholder='اسأل أي سؤال';q.setAttribute('dir','auto');}
+  var ans=document.getElementById('ans');
+  if(ans&&(!ans.textContent.trim()||/Welcome|listening/i.test(ans.textContent)))
+    ans.textContent='السلام عليكم ورحمة الله وبركاته. أنا سامعك دلوقتي، اسألني أي سؤال.';
+}catch(e){}
+
+/* --- Chrome speech recognition, Arabic default --- */
+var restartT4=null,lastFin='',lastFinAt=0;
+function recLangNow(){
+  var sel=document.getElementById('lang');
+  if(sel&&sel.value&&sel.value!=='auto')return sel.value;
+  try{return recLang||'ar-EG';}catch(e){return 'ar-EG';}
+}
+startRec=function(){
+  try{if(!listening||speaking||rec)return;}catch(e){return;}
+  var SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+  if(!SR){setStatus('التعرف على الصوت غير مدعوم هنا — افتح في كروم واكتب سؤالك');return;}
+  var r=new SR();rec=r;
+  r.lang=recLangNow();window.__recLang=r.lang;
+  r.continuous=false;r.interimResults=true;r.maxAlternatives=1;
+  var got=false;
+  r.onstart=function(){if(rec===r)setStatus('🔴 الميكروفون شغال — اتكلم دلوقتي '+(r.lang.indexOf('en')===0?'(EN)':'(عربي)'),true);};
+  r.onresult=function(e){
+    var fin='',inter='';
+    for(var i=e.resultIndex;i<e.results.length;i++){var x=e.results[i];if(x.isFinal)fin+=x[0].transcript;else inter+=x[0].transcript;}
+    if(inter)setStatus('سمعت: '+inter.slice(0,40),true);
+    fin=fin.trim();
+    if(fin){got=true;var now=Date.now();
+      if(fin===lastFin&&now-lastFinAt<3000)return;
+      lastFin=fin;lastFinAt=now;
+      var ar=(fin.match(/[\u0600-\u06ff]/g)||[]).length,la=(fin.match(/[A-Za-z]/g)||[]).length;
+      var sel=document.getElementById('lang');
+      if(sel&&sel.value==='auto'){try{recLang=(ar>=2&&ar>=la*0.3)?'ar-EG':(la>=3&&la>ar*2?'en-US':recLang);}catch(e){}}
+      var qEl=document.getElementById('q');if(qEl)qEl.value=fin;
+      ask(fin);}
+  };
+  r.onerror=function(e){
+    if(e.error==='not-allowed'||e.error==='service-not-allowed'){
+      try{listening=false;}catch(_){}
+      setStatus('اسمح بالميكروفون من علامة القفل في كروم');
+      var a=document.getElementById('ans');
+      if(a)a.textContent='كروم رفض الميكروفون للموقع. اضغط علامة القفل جنب اللينك، اسمح بالميكروفون، وبعدها اضغط أي مكان في الصفحة وهيبدأ الاستماع.';
+    }else if(e.error==='network'){window.__recRestartDelay=2000;setStatus('مشكلة شبكة في التعرف على الصوت — بعيد المحاولة…',true);}
+    else if(e.error==='audio-capture'){window.__recRestartDelay=3000;setStatus('مش لاقي ميكروفون — اتأكد إنه شغال ومش مستخدم في تطبيق تاني');}
+  };
+  r.onend=function(){
+    if(rec===r)rec=null;
+    try{
+      if(listening&&!speaking&&!window.__busy){
+        clearTimeout(restartT4);
+        restartT4=setTimeout(startRec,window.__recRestartDelay||350);
+        window.__recRestartDelay=0;
+      }
+    }catch(e){}
+  };
+  try{r.start();}catch(e){rec=null;clearTimeout(restartT4);restartT4=setTimeout(startRec,700);}
+};
+stopRec=function(off){
+  clearTimeout(restartT4);
+  try{if(off!==false)listening=false;}catch(e){}
+  try{if(rec){var r=rec;rec=null;r.onend=null;r.onerror=null;try{r.abort();}catch(e){try{r.stop();}catch(_){}}}}catch(e){}
+};
+var starting4=false;
+autoStart=async function(){
+  try{if(listening||starting4)return;}catch(e){return;}
+  starting4=true;setStatus('بطلب إذن الميكروفون…');
+  var ok=false;
+  try{
+    var stream=await navigator.mediaDevices.getUserMedia({audio:true});
+    stream.getTracks().forEach(function(t){t.stop();});ok=true;
+  }catch(e){ok=false;}
+  starting4=false;
+  if(!ok){
+    setStatus('الميكروفون مرفوض — اضغط علامة القفل في كروم واسمح بالميكروفون');
+    var a=document.getElementById('ans');
+    if(a)a.textContent='الميكروفون مش مسموح للموقع. افتح إعدادات الموقع من علامة القفل جنب اللينك في كروم، واسمح بالميكروفون، وبعدها اضغط أي مكان في الصفحة.';
+    return;
+  }
+  try{listening=true;}catch(e){}
+  startRec();
+};
+/* restart listening after speaking ends / if it ever stalls */
+setInterval(function(){
+  try{
+    if(window.__busy&&!speaking&&window.__busySince&&Date.now()-window.__busySince>25000){window.__busy=false;}
+    if(listening&&!speaking&&!rec&&!window.__busy)startRec();
+  }catch(e){}
+},1500);
+
+/* --- answer watchdog: never hang silent --- */
+var _askPrev=ask,seq4=0;
+ask=function(q){
+  q=String(q||'').trim();if(!q)return;
+  var my=++seq4;window.__busySince=Date.now();
+  var ansEl=document.getElementById('ans');
+  var before=ansEl?ansEl.textContent:'';
+  try{var p=_askPrev(q);if(p&&p.catch)p.catch(function(){});}catch(e){}
+  setTimeout(function(){
+    if(my!==seq4)return;
+    try{
+      var now=ansEl?ansEl.textContent:'';
+      var stuck=/بفكّر|Thinking/.test(now)||now===before;
+      if(!stuck||speaking)return;
+      /* direct worker call as last resort */
+      var ar=/[\u0600-\u06ff]/.test(q);
+      var ctl=('AbortController' in window)?new AbortController():null;
+      var timer=ctl?setTimeout(function(){ctl.abort();},10000):null;
+      fetch(WORKER,{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({question:q,lang:ar?'ar':'en'}),
+        signal:ctl?ctl.signal:undefined})
+      .then(function(r){return r.json();})
+      .then(function(d){
+        if(timer)clearTimeout(timer);
+        if(my!==seq4)return;
+        var a=(d&&d.answer)||(ar?'معرفتش أجاوب دلوقتي، اسألني تاني.':'I could not answer just now. Ask me again.');
+        if(ansEl)ansEl.textContent=a;
+        window.__busy=false;
+        try{speak(a,false,ar?'ar':'en');}catch(e){}
+      })
+      .catch(function(){
+        if(timer)clearTimeout(timer);
+        if(my!==seq4)return;
+        var a=ar?'معرفتش أجاوب دلوقتي، اسألني تاني.':'I could not answer just now. Ask me again.';
+        if(ansEl)ansEl.textContent=a;
+        window.__busy=false;
+        try{speak(a,false,ar?'ar':'en');}catch(e){}
+      });
+    }catch(e){}
+  },9000);
+};
+try{if(window.__avatarTest){window.__avatarTest.ask=ask;window.__avatarTest.startRec=startRec;}}catch(e){}
+window.COGITO_V4={defaultArabic:true,chromeSR:true,answerWatchdog:true};
+})();
+</script>
+</body></html>
