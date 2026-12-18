@@ -1568,7 +1568,7 @@ window.COGITO_VOICE_FIX={googleFemaleRemoved:true,arabic:'ar-EG-ShakirNeural',en
   var W = window;
 
   /* ---------- endpoint config (URL only, never a key) ---------- */
-  W.COGITO_API_URL = W.COGITO_API_URL || ''; // preset after deploying worker.js, or use settings row / ?api=
+  W.COGITO_API_URL = W.COGITO_API_URL || 'https://cogitolearn-answer.marbdalftah72.workers.dev'; // preset after deploying worker.js, or use settings row / ?api=
   function validEndpoint(u) {
     u = String(u || '').trim();
     if (!u) return '';
