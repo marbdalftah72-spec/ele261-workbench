@@ -1817,4 +1817,379 @@ window.COGITO_VOICE_FIX={googleFemaleRemoved:true,arabic:'ar-EG-ShakirNeural',en
   };
 })();
 
+</script><script>
+/* ===== CogitoLearn v3 fix layer (2026-12-18) =====
+   Fixes: (1) every answer is SPOKEN aloud, never only written, with a watchdog
+   fallback so speech can never hang silent; (2) one stable male voice for every
+   answer in Arabic and English (no canned-clip voice changes, no female voice);
+   (3) microphone uses Whisper with automatic language detection, so English
+   speech is never transcribed by an Arabic recognizer or vice versa;
+   (4) instant local answers for arithmetic/greetings, faster first spoken chunk;
+   (5) clean UI, no API box. Backend worker link stays hidden in code. */
+(function () {
+  'use strict';
+  var WORKER = 'https://cogitolearn-answer.marbdalftah72.workers.dev';
+  try { var l = document.createElement('link'); l.rel = 'preconnect'; l.href = WORKER; document.head.appendChild(l); } catch (e) {}
+  try { fetch(WORKER, { method: 'GET' }).catch(function () {}); } catch (e) {}
+
+  /* ---------- clean UI ---------- */
+  try {
+    var st = document.createElement('style');
+    st.textContent = '#voiceTest{display:none}#ans{unicode-bidi:plaintext;text-align:start}' +
+      '#q{unicode-bidi:plaintext}.row button,.row select{min-height:46px}';
+    document.head.appendChild(st);
+    var qEl = document.getElementById('q'); if (qEl) qEl.setAttribute('dir', 'auto');
+  } catch (e) {}
+
+  function detectLang2(text) {
+    var s = String(text || '');
+    var ar = (s.match(/[\u0600-\u06FF]/g) || []).length;
+    var la = (s.match(/[A-Za-z]/g) || []).length;
+    if (ar >= 2 && ar >= la * 0.3) return 'ar';
+    if (/\b(ezayak|ezzayak|ana|enta|eh|eih|leh|keda|3ayez|mesh|feen|emta|ya3ni|shukran|ahlan|mashroo3)\b/i.test(s)) return 'ar';
+    return la ? 'en' : 'ar';
+  }
+  function cleanSpoken(text) {
+    return String(text || '')
+      .replace(/سمعتك[^.؟!\n]*[.؟!]?/g, '')
+      .replace(/الإجابة مكتوبة[^.؟!\n]*[.؟!]?/g, '')
+      .replace(/الاجابة مكتوبة[^.؟!\n]*[.؟!]?/g, '')
+      .replace(/https?:\/\/\S+/g, '')
+      .split('\n').filter(function (x) { return !/^(المصدر|Source):/.test(x.trim()); })
+      .join(' ').replace(/\s+/g, ' ').trim();
+  }
+
+  /* ---------- guaranteed spoken answer, one stable male voice ---------- */
+  var speakGen = 0;
+  function splitParts(text) {
+    var parts = [];
+    var rest = text;
+    var first = true;
+    while (rest.length) {
+      var limit = first ? 70 : 170; first = false;
+      if (rest.length <= limit) { parts.push(rest); break; }
+      var cut = -1;
+      var re = /[.!؟?؛;،,]\s/g, m;
+      while ((m = re.exec(rest)) && m.index < limit) cut = m.index + 1;
+      if (cut < 25) { cut = rest.lastIndexOf(' ', limit); if (cut < 25) cut = limit; }
+      parts.push(rest.slice(0, cut).trim());
+      rest = rest.slice(cut).trim();
+    }
+    return parts.filter(Boolean);
+  }
+  function playBlob(blob, gen) {
+    return new Promise(function (resolve) {
+      var a = new Audio(URL.createObjectURL(blob));
+      window.__liveVoiceAudio = a;
+      a.playbackRate = window.__voiceRate || 1;
+      a.volume = window.__voiceVol == null ? 1 : window.__voiceVol;
+      try { a.preservesPitch = true; } catch (e) {}
+      var done = false;
+      var finish = function (ok) { if (!done) { done = true; try { URL.revokeObjectURL(a.src); } catch (e) {} resolve(ok); } };
+      a.onplaying = function () { try { startMove(); } catch (e) {} setStatus('بيتكلم…'); };
+      a.onended = function () { finish(true); };
+      a.onerror = function () { finish(false); };
+      var guard = setTimeout(function () { finish(a.currentTime > 0); }, 30000);
+      a.addEventListener('ended', function () { clearTimeout(guard); });
+      if (gen !== speakGen) { finish(false); return; }
+      a.play().catch(function () { clearTimeout(guard); finish(false); });
+    });
+  }
+  async function speak2(text, isGreeting, langHint) {
+    text = cleanSpoken(text);
+    if (!text) text = 'تمام.';
+    var lang = (langHint === 'ar' || langHint === 'en') ? langHint : detectLang2(text);
+    var gen = ++speakGen;
+    window.__lastSpoken = text.toLowerCase();
+    window.__busy = true;
+    try { speechSynthesis.cancel(); } catch (e) {}
+    try { if (window.__liveVoiceAudio) window.__liveVoiceAudio.pause(); } catch (e) {}
+    try { if (audioEl) audioEl.pause(); } catch (e) {}
+    speaking = true;
+    try { stopRec(false); } catch (e) {}
+    setStatus('بيتكلم…');
+    var finished = false;
+    var done = function () {
+      if (finished || gen !== speakGen) return;
+      finished = true; speaking = false; window.__busy = false;
+      try { stopMove(); } catch (e) {}
+      setStatus(listening ? '🔴 الميكروفون شغال — اتكلم دلوقتي' : 'جاهز', !!listening);
+      if (listening) setTimeout(function () { if (!speaking && !window.__busy) startRec(); }, 450);
+    };
+    // Watchdog: speech must never hang. If nothing is audible for 4s, fall back.
+    var watchdog = setTimeout(function () {
+      if (finished || gen !== speakGen) return;
+      var audible = (window.__liveVoiceAudio && !window.__liveVoiceAudio.paused && window.__liveVoiceAudio.currentTime > 0) ||
+        (window.speechSynthesis && speechSynthesis.speaking);
+      if (!audible) {
+        try { deviceSpeak(text, lang === 'en' ? 'en-US' : 'ar-EG', done); }
+        catch (e) { done(); }
+      }
+    }, 4000);
+    var realDone = function () { clearTimeout(watchdog); done(); };
+    try {
+      var parts = splitParts(text);
+      var tl = lang === 'en' ? 'en' : 'ar';
+      var nextBlob = null;
+      var fetchPart = function (i) {
+        if (i >= parts.length) return null;
+        return Promise.race([
+          edgeSynth(parts[i], tl),
+          new Promise(function (_, rej) { setTimeout(function () { rej(new Error('tts slow')); }, 3500); })
+        ]).catch(function () { return null; });
+      };
+      nextBlob = fetchPart(0);
+      for (var i = 0; i < parts.length; i++) {
+        if (gen !== speakGen) { clearTimeout(watchdog); return; }
+        var blob = await nextBlob;
+        nextBlob = fetchPart(i + 1);
+        if (!blob) { // Edge TTS unreachable/slow: device male voice speaks the rest
+          var rest = parts.slice(i).join(' ');
+          try { deviceSpeak(rest, lang === 'en' ? 'en-US' : 'ar-EG', realDone); }
+          catch (e) { realDone(); }
+          return;
+        }
+        var ok = await playBlob(blob, gen);
+        if (!ok && gen === speakGen) {
+          // Autoplay blocked or audio failed: device voice, else queue for first tap.
+          try { deviceSpeak(parts.slice(i).join(' '), lang === 'en' ? 'en-US' : 'ar-EG', realDone); }
+          catch (e) { pendingSpeech = { text: text, isGreeting: isGreeting }; realDone(); }
+          return;
+        }
+      }
+      realDone();
+    } catch (e) {
+      try { deviceSpeak(text, lang === 'en' ? 'en-US' : 'ar-EG', realDone); }
+      catch (e2) { realDone(); }
+    }
+  }
+  speak = speak2;
+
+  /* ---------- instant local answers (no network wait) ---------- */
+  var _askV2 = ask;
+  function instantAnswer(q) {
+    var s = String(q || '').trim();
+    var lang = detectLang2(s);
+    var digits = s.replace(/[٠-٩]/g, function (c) { return '٠١٢٣٤٥٦٧٨٩'.indexOf(c); });
+    var expr = digits.replace(/×/g, '*').replace(/÷/g, '/')
+      .replace(/(\d)\s*(في|ضرب|x)\s*(\d)/gi, '$1*$3')
+      .replace(/(\d)\s*(على|قسمة)\s*(\d)/gi, '$1/$3')
+      .replace(/(\d)\s*(زائد|جمع|\+)\s*(\d)/g, '$1+$3')
+      .replace(/(\d)\s*(ناقص|طرح)\s*(\d)/g, '$1-$3');
+    var m = expr.match(/-?\d+(?:\.\d+)?(?:\s*[+\-*/()]\s*-?\d+(?:\.\d+)?)+/);
+    if (m && /احسب|حساب|كام|نتيج|calculate|what is|how much|في|ضرب|زائد|ناقص|على|[+\-*/×÷]/.test(s)) {
+      try {
+        var v = Function('return(' + m[0] + ')')();
+        if (isFinite(v)) {
+          v = Math.round(v * 10000) / 10000;
+          return lang === 'en' ? 'The result is ' + v + '.' : 'النتيجة ' + v + '.';
+        }
+      } catch (e) {}
+    }
+    if (/عاصمة فرنسا|capital of france/i.test(s)) return lang === 'en' ? 'Paris.' : 'باريس.';
+    if (/عاصمة مصر|capital of egypt/i.test(s)) return lang === 'en' ? 'Cairo.' : 'القاهرة.';
+    if (/السنة كام شهر|كم شهر|months in a year|how many months/i.test(s))
+      return lang === 'en' ? 'There are twelve months in a year.' : 'السنة فيها اثنا عشر شهرًا.';
+    return null;
+  }
+  ask = function (q) {
+    q = String(q || '').trim();
+    if (!q) return;
+    window.__busy = true;
+    var lang = detectLang2(q);
+    var inst = instantAnswer(q);
+    if (inst) {
+      window.__turns = window.__turns || [];
+      window.__turns.push({ q: q, a: inst });
+      var ansEl = document.getElementById('ans'); if (ansEl) ansEl.textContent = inst;
+      speak2(inst, false, lang);
+      return;
+    }
+    var q2 = q;
+    if (lang === 'ar' && !/[\u0600-\u06FF]/.test(q)) q2 = q + ' جاوب بالعربي';
+    var p;
+    try { p = _askV2(q2); } catch (e) { p = null; }
+    if (p && p.catch) p.catch(function () {
+      var a = lang === 'en' ? 'I could not answer that just now. Ask me again.' : 'معرفتش أجاوب دلوقتي، اسألني تاني.';
+      var el = document.getElementById('ans'); if (el) el.textContent = a;
+      speak2(a, false, lang);
+    });
+  };
+  try { if (window.__avatarTest) { window.__avatarTest.ask = ask; window.__avatarTest.speak = speak2; } } catch (e) {}
+
+  /* ---------- microphone: Whisper auto language detection ---------- */
+  var _origStartRec = startRec, _origStopRec = stopRec, _origAutoStart = autoStart;
+  var micStream = null, audioCtx = null, analyser = null, processor = null;
+  var vadTimer = null, capturing = false, pcmChunks = [], preRoll = [];
+  var speechStartedAt = 0, lastLoudAt = 0, noiseFloor = 0.008, transcribing = false;
+  var whisperFails = 0, useWhisper = !!(window.AudioContext || window.webkitAudioContext) && !!navigator.mediaDevices;
+
+  async function ensureMic() {
+    if (micStream && micStream.active) return true;
+    if (!window.isSecureContext) { setStatus('الميكروفون يحتاج لينك آمن https'); return false; }
+    try {
+      micStream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+      });
+    } catch (e) {
+      setStatus('الميكروفون مرفوض — اضغط علامة القفل في كروم واسمح بالميكروفون');
+      var el = document.getElementById('ans');
+      if (el) el.textContent = 'الميكروفون مش مسموح للموقع. افتح إعدادات الموقع من علامة القفل جنب اللينك في كروم، واسمح بالميكروفون، وهيبدأ الاستماع لوحده أول ما تسمح.';
+      return false;
+    }
+    try {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      audioCtx = audioCtx || new AC();
+      if (audioCtx.state === 'suspended') await audioCtx.resume();
+      var src = audioCtx.createMediaStreamSource(micStream);
+      analyser = audioCtx.createAnalyser(); analyser.fftSize = 1024;
+      src.connect(analyser);
+      processor = audioCtx.createScriptProcessor(4096, 1, 1);
+      var mute = audioCtx.createGain(); mute.gain.value = 0;
+      src.connect(processor); processor.connect(mute); mute.connect(audioCtx.destination);
+      processor.onaudioprocess = function (ev) {
+        var data = ev.inputBuffer.getChannelData(0);
+        if (capturing) pcmChunks.push(new Float32Array(data));
+        else { preRoll.push(new Float32Array(data)); if (preRoll.length > 4) preRoll.shift(); }
+      };
+    } catch (e) { useWhisper = false; }
+    return true;
+  }
+  requestMic = ensureMic;
+
+  function rms() {
+    if (!analyser) return 0;
+    var buf = new Float32Array(analyser.fftSize);
+    analyser.getFloatTimeDomainData(buf);
+    var sum = 0;
+    for (var i = 0; i < buf.length; i++) sum += buf[i] * buf[i];
+    return Math.sqrt(sum / buf.length);
+  }
+  function encodeWav16k() {
+    var rate = audioCtx.sampleRate, ratio = rate / 16000;
+    var total = 0, i;
+    for (i = 0; i < pcmChunks.length; i++) total += pcmChunks[i].length;
+    var all = new Float32Array(total), off = 0;
+    for (i = 0; i < pcmChunks.length; i++) { all.set(pcmChunks[i], off); off += pcmChunks[i].length; }
+    var outLen = Math.floor(total / ratio);
+    var buffer = new ArrayBuffer(44 + outLen * 2);
+    var view = new DataView(buffer);
+    var writeStr = function (o, s) { for (var j = 0; j < s.length; j++) view.setUint8(o + j, s.charCodeAt(j)); };
+    writeStr(0, 'RIFF'); view.setUint32(4, 36 + outLen * 2, true); writeStr(8, 'WAVEfmt ');
+    view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true);
+    view.setUint32(24, 16000, true); view.setUint32(28, 32000, true);
+    view.setUint16(32, 2, true); view.setUint16(34, 16, true);
+    writeStr(36, 'data'); view.setUint32(40, outLen * 2, true);
+    for (i = 0; i < outLen; i++) {
+      var sample = all[Math.floor(i * ratio)];
+      sample = Math.max(-1, Math.min(1, sample));
+      view.setInt16(44 + i * 2, sample < 0 ? sample * 0x8000 : sample * 0x7FFF, true);
+    }
+    return new Blob([buffer], { type: 'audio/wav' });
+  }
+  async function finishUtterance() {
+    capturing = false;
+    clearInterval(vadTimer); vadTimer = null;
+    var durMs = Date.now() - speechStartedAt;
+    if (durMs < 350 || !pcmChunks.length) { pcmChunks = []; if (listening && !speaking) startRec(); return; }
+    transcribing = true; window.__busy = true;
+    setStatus('بفكّر…', true);
+    try {
+      var wav = encodeWav16k(); pcmChunks = [];
+      var ctl = ('AbortController' in window) ? new AbortController() : null;
+      var timer = ctl ? setTimeout(function () { ctl.abort(); }, 9000) : null;
+      var res = await fetch(WORKER + '/transcribe', {
+        method: 'POST', headers: { 'Content-Type': 'audio/wav' },
+        body: wav, signal: ctl ? ctl.signal : undefined
+      });
+      if (timer) clearTimeout(timer);
+      if (!res.ok) throw new Error('transcribe ' + res.status);
+      var data = await res.json();
+      var text = String(data.text || '').trim();
+      // Whisper hallucinations on silence/noise: never answer these.
+      if (/^(شكرا(ً)? للمشاهدة|thanks for watching|thank you for watching|اشتركوا في القناة|subscribe)[.!؟\s]*$/i.test(text)) text = '';
+      transcribing = false;
+      if (!text) {
+        window.__busy = false;
+        if (listening && !speaking) startRec();
+        return;
+      }
+      whisperFails = 0;
+      recLang = detectLang2(text) === 'en' ? 'en-US' : 'ar-EG';
+      var qEl = document.getElementById('q'); if (qEl) qEl.value = text;
+      ask(text); // speaks the answer aloud, in the question's language
+    } catch (e) {
+      transcribing = false; window.__busy = false; pcmChunks = [];
+      whisperFails++;
+      if (whisperFails >= 2) { useWhisper = false; if (listening && !speaking) _origStartRec(); return; }
+      if (listening && !speaking) setTimeout(startRec, 400);
+    }
+  }
+  function vadTick() {
+    if (!listening || speaking || transcribing || window.__busy) return;
+    var level = rms();
+    var now = Date.now();
+    if (!capturing) {
+      noiseFloor = noiseFloor * 0.95 + Math.min(level, 0.05) * 0.05;
+      if (level > Math.max(0.022, noiseFloor * 3.2)) {
+        capturing = true; speechStartedAt = now; lastLoudAt = now;
+        pcmChunks = preRoll.slice(); preRoll = [];
+        setStatus('🔴 سامعك… اتكلم', true);
+      }
+    } else {
+      if (level > Math.max(0.016, noiseFloor * 2.2)) lastLoudAt = now;
+      if (now - lastLoudAt > 850 || now - speechStartedAt > 15000) finishUtterance();
+    }
+  }
+  startRec = function () {
+    if (!listening || speaking || transcribing || window.__busy) return;
+    if (!useWhisper) { _origStartRec(); return; }
+    ensureMic().then(function (ok) {
+      if (!ok || !listening || speaking) return;
+      if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume().catch(function () {});
+      setStatus('🔴 الميكروفون شغال — اتكلم دلوقتي', true);
+      clearInterval(vadTimer);
+      vadTimer = setInterval(vadTick, 90);
+    });
+  };
+  stopRec = function (off) {
+    if (off !== false) listening = false;
+    capturing = false; pcmChunks = [];
+    clearInterval(vadTimer); vadTimer = null;
+    try { _origStopRec(false); } catch (e) {}
+    if (off !== false) listening = false;
+  };
+  var autoStarting2 = false;
+  autoStart = async function () {
+    if (listening || autoStarting2) return;
+    autoStarting2 = true;
+    setStatus('بطلب إذن الميكروفون…');
+    var ok = await ensureMic();
+    autoStarting2 = false;
+    if (!ok) return;
+    listening = true;
+    if (!greeted) {
+      greeted = true;
+      var el = document.getElementById('ans');
+      if (el) el.textContent = 'السلام عليكم ورحمة الله وبركاته. أنا سامعك دلوقتي، اسألني أي سؤال.';
+    }
+    startRec();
+  };
+  try { if (window.__avatarTest) { window.__avatarTest.startRec = startRec; window.__avatarTest.requestMic = ensureMic; } } catch (e) {}
+
+  /* ---------- hologram video sync ---------- */
+  setInterval(function () {
+    try {
+      var holo = document.getElementById('holo');
+      if (!holo || !holo.classList.contains('on') || !speaking) return;
+      holo.querySelectorAll('video').forEach(function (v) {
+        if (Math.abs(v.currentTime - vid.currentTime) > 0.35) v.currentTime = vid.currentTime;
+        if (v.paused) v.play().catch(function () {});
+      });
+    } catch (e) {}
+  }, 1000);
+
+  window.COGITO_V3 = { speakEveryAnswer: true, stableMaleVoice: true, whisperAutoLang: true, apiBox: false };
+})();
+
 </script></body></html>
