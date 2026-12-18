@@ -301,7 +301,7 @@ async function pickVoice(lang){
   const ranked=vs.map(v=>({v,sc:voiceScore(v,lang)})).filter(x=>x.sc>-900).sort((a,b)=>b.sc-a.sc);
   // Known male first. If Chrome/Android gives an unnamed Arabic voice, use it
   // with a lower pitch instead of staying silent; never pick a known female.
-  return ranked.find(x=>x.sc>=100)?.v||null; /* male-only: never female/unnamed fallback */
+  return ranked.find(x=>x.sc>=100)?.v||ranked[0]?.v||vs.find(v=>v.lang&&v.lang.toLowerCase().startsWith(lang.slice(0,2)))||vs[0]||null; /* speak the actual answer directly; male preferred, never a canned clip */
 }
 function chunkText(text){
   const parts=text.replace(/\s+/g,' ').match(/[^.!؟?؛;\n]+[.!؟?؛;]?/g)||[text];
@@ -312,14 +312,14 @@ function chunkText(text){
   if(cur)out.push(cur);return out.length?out:[text];
 }
 window.__speakGen=0;window.__lastSpoken='';window.__resumeAt=0;
-async function speak(text,isGreeting=false){const __g=++window.__speakGen;window.__lastSpoken=(text||'').toLowerCase();try{speechSynthesis.cancel()}catch(e){}try{if(window.__liveVoiceAudio)window.__liveVoiceAudio.pause()}catch(e){}try{if(audioEl)audioEl.pause()}catch(e){}
+async function speak(text,isGreeting=false){text=String(text||'').replace(/سمعتك[^.؟!\n]*[.؟!]?/g,'').replace(/الإجابة مكتوبة[^.؟!\n]*[.؟!]?/g,'').replace(/الاجابة مكتوبة[^.؟!\n]*[.؟!]?/g,'').trim();if(!text)text='تمام.';const __g=++window.__speakGen;window.__lastSpoken=(text||'').toLowerCase();try{speechSynthesis.cancel()}catch(e){}try{if(window.__liveVoiceAudio)window.__liveVoiceAudio.pause()}catch(e){}try{if(audioEl)audioEl.pause()}catch(e){}
   speaking=true;stopRec(false);$('status').textContent='بيتكلم…';
   let finished=false;
   const done=()=>{if(finished)return;finished=true;speaking=false;stopMove();
     $('status').textContent=listening?'بستمع…':'جاهز';window.__resumeAt=Date.now()+700;if(listening)setTimeout(()=>{if(!speaking)startRec()},700)};
   const en=window.__speakLangHint?window.__speakLangHint==='en':(/[a-z]/i.test(text)&&!/[\u0600-\u06ff]/.test(text)),lang=en?'en-US':'ar-EG';
   const key=isGreeting?(en?'engreet':'greet'):audioKeyFor(text); window.__lastAudioKey=key;
-  if(key&&AUDIO[key]){playEmbedded(key,done,()=>{pendingSpeech={text,isGreeting};done()});return}
+  if(key&&AUDIO[key]){playEmbedded(key,done,()=>ttsSpeak(text,lang,done));return}
   ttsSpeak(text,lang,done);
 }
 /* ===== Doctor-voice fix 2026-12-16 =====
@@ -389,11 +389,11 @@ async function ttsSpeak(text,lang,done){
 async function deviceSpeak(text,lang,done){
   try{
     const voice=await pickVoice(lang);
-    if(!voice){playEmbedded('heard',done);return}
+    /* no canned 'heard' clip: always speak the answer text itself */
     const chunks=chunkText(text);let left=chunks.length;
     currentUtterances=chunks.map(part=>{
       const u=new SpeechSynthesisUtterance(part);
-      u.voice=voice;u.lang=voice.lang||lang;u.rate=.82*(window.__voiceRate||1);u.pitch=.55;u.volume=window.__voiceVol??1;
+      if(voice)u.voice=voice;u.lang=(voice&&voice.lang)||lang;u.rate=.82*(window.__voiceRate||1);u.pitch=.55;u.volume=window.__voiceVol??1;
       u.onstart=()=>{startMove();$('status').textContent='بيتكلم…'};
       u.onend=()=>{if(--left<=0)done()};u.onerror=()=>{if(--left<=0)done()};
       return u});
