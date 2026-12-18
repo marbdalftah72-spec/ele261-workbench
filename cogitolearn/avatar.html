@@ -2852,7 +2852,7 @@ try{if(window.__avatarTest)window.__avatarTest.ask=ask;}catch(e){}
 (function(){
 'use strict';
 var WORKER='https://cogitolearn-answer.marbdalftah72.workers.dev';
-var VERSION='v17-20261218-instant-voice';
+var VERSION='v18-20261218-onevoice';
 
 /* kill competing recognizers / UI */
 try{if(rec){var _r=rec;rec=null;_r.onend=null;_r.onerror=null;_r.onresult=null;try{_r.abort()}catch(e){}}}catch(e){}
@@ -2945,8 +2945,7 @@ function playBlob8(blob,gen){
    try{URL.revokeObjectURL(url)}catch(e){}resolve(ok)};
   voiceEl.src=url;voiceEl.muted=false;
   voiceEl.volume=window.__voiceVol==null?1:window.__voiceVol;
-  var isMp3=blob.type&&blob.type.indexOf('mpeg')>=0;voiceEl.playbackRate=isMp3?0.88:(window.__voiceRate||1);
-  try{voiceEl.preservesPitch=!isMp3}catch(e){}
+  voiceEl.playbackRate=1;try{voiceEl.preservesPitch=true}catch(e){}
   window.__liveVoiceAudio=voiceEl;
   voiceEl.onplaying=function(){try{startMove()}catch(e){}status8('بيتكلم…')};
   voiceEl.onended=function(){finish(true)};
@@ -2974,21 +2973,15 @@ async function speak8(text,isGreeting,langHint){
  var finished=false,fellBack8=false;
  var fallbackSpeak=function(fromText){
   if(fellBack8||finished||gen!==speakGen8)return;fellBack8=true;
-  try{voiceEl.pause()}catch(e){} /* never two voices at once */
-  try{deviceSpeak(fromText||text,lang==='en'?'en-US':'ar-EG',realDone)}
-  catch(e){pending8={text:text,lang:lang};hearBtn.style.display='block';realDone()}};
- var done=function(){
-  if(finished||gen!==speakGen8)return;finished=true;
-  speaking=false;speakingSince=0;window.__busy=false;
-  try{stopMove()}catch(e){}
-  status8(listening?'🔴 سامعك — اتكلم دلوقتي':'جاهز',!!listening);
-  if(listening)setTimeout(function(){if(!speaking&&!window.__busy)startRec8()},150);
- };
+  try{voiceEl.pause()}catch(e){}
+  /* ONE locked voice only: never switch to device/server/Google voice.
+     Hear button retries the same locked voice. */
+  pending8={text:fromText||text,lang:lang};hearBtn.style.display='block';realDone()};
  var realDone=function(){clearTimeout(watchdog);done()};
  var watchdog=setTimeout(function(){
   if(finished||gen!==speakGen8)return;
   var audible=!voiceEl.paused||(window.speechSynthesis&&speechSynthesis.speaking);
-  if(!audible)fallbackSpeak();
+  /* wait for the one locked voice; no substitute */
  },2800);
  /* hard cap: a stuck utterance must never leave speaking=true (deaf avatar) */
  var hardCap=setTimeout(function(){
@@ -2999,11 +2992,6 @@ async function speak8(text,isGreeting,langHint){
  },Math.min(60000,15000+text.length*160));
  var _rd=realDone;realDone=function(){clearTimeout(hardCap);_rd()};
  try{
-  /* v17 speed: device male voice starts instantly; server TTS (measured ~2.6s) only if no device voice */
-  try{var dv=await Promise.race([pickVoice(lang==='en'?'en-US':'ar-EG'),
-    new Promise(function(r){setTimeout(function(){r(null)},250)})]);
-   if(dv&&gen===speakGen8){fellBack8=true;window.__voiceMode='device-instant';
-    deviceSpeak(text,lang==='en'?'en-US':'ar-EG',realDone);return;}}catch(e){}
   var parts=parts8(text),tl=lang;
   var serverSynth=function(t){
    var ctl=('AbortController'in window)?new AbortController():null;
@@ -3020,24 +3008,14 @@ async function speak8(text,isGreeting,langHint){
    if(i>=parts.length)return null;
    var ck=tl+'|'+parts[i];
    if(window.__ttsCache[ck])return Promise.resolve(window.__ttsCache[ck]);
-   /* server male voice and Edge male voice race in parallel: first wins */
-   var firstBlob=function(list){
-    return new Promise(function(resolve){
-     var left=list.length;
-     list.forEach(function(pr){
-      Promise.resolve(pr).then(function(b){
-       if(b&&b.size>500)resolve(b);
-       else if(--left===0)resolve(null);
-      }).catch(function(){if(--left===0)resolve(null)});
-     });
-    });
-   };
-   return firstBlob([
-    Promise.race([serverSynth(parts[i]),
-     new Promise(function(_,rej){setTimeout(function(){rej(new Error('tts slow'))},3200)})]),
-    Promise.race([edgeSynth(parts[i],tl),
-     new Promise(function(_,rej){setTimeout(function(){rej(new Error('edge slow'))},3000)})])
-   ]).then(function(b){if(b)window.__ttsCache[ck]=b;return b});
+   /* ONE locked voice: Edge ar-EG-ShakirNeural / en-US-ChristopherNeural,
+      fixed pitch/rate every answer. No server/Google/device race (that made
+      each answer a different person; server voice also took 6-13s).
+      Failure retries the SAME voice once. */
+   var tryEdge=function(){try{__edgeDownUntil=0}catch(e){}return edgeSynth(parts[i],tl)};
+   return tryEdge().catch(function(){return tryEdge()})
+    .then(function(b){if(b)window.__ttsCache[ck]=b;return b})
+    .catch(function(){return null});
   };
   var nextBlob=fetchPart(0);
   for(var i=0;i<parts.length;i++){
