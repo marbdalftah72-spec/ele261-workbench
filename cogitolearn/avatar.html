@@ -1804,68 +1804,6 @@ window.COGITO_VOICE_FIX={googleFemaleRemoved:true,arabic:'ar-EG-ShakirNeural',en
   if (typeof ask === 'function') ask = askV2;
   try { if (W.__avatarTest) W.__avatarTest.ask = askV2; } catch (e) {}
 
-  /* ---------- settings row: paste worker URL, no code edit, no keys ---------- */
-  function buildSettings() {
-    var main = document.querySelector('main');
-    if (!main || document.getElementById('apiBox')) return;
-    var box = document.createElement('details');
-    box.id = 'apiBox';
-    box.style.cssText = 'margin-top:10px;background:#101010;border-radius:14px;padding:10px 14px;font-size:14px';
-    var sum = document.createElement('summary');
-    sum.textContent = 'ربط الذكاء الاصطناعي (API)';
-    sum.style.cursor = 'pointer';
-    var row = document.createElement('div');
-    row.className = 'row';
-    var input = document.createElement('input');
-    input.id = 'apiUrl';
-    input.type = 'url';
-    input.dir = 'ltr';
-    input.placeholder = 'https://cogitolearn-answer.<account>.workers.dev';
-    input.setAttribute('aria-label', 'رابط وسيط الذكاء الاصطناعي');
-    input.style.flex = '1';
-    input.value = getEndpoint();
-    var save = document.createElement('button');
-    save.textContent = 'حفظ';
-    var note = document.createElement('div');
-    note.id = 'apiNote';
-    note.style.cssText = 'margin-top:6px;color:#9fd0a5;overflow-wrap:anywhere';
-    function showNote() {
-      var ep = getEndpoint();
-      note.textContent = ep
-        ? 'متصل بالوسيط: يجاوب أي سؤال، ولو وقع يرجع للإجابة المحلية. المفاتيح في الوسيط بس، مش في الصفحة.'
-        : 'مش متصل: الإجابة محلية بس. الصق رابط الوسيط بعد نشره.';
-      note.style.color = ep ? '#9fd0a5' : '#ffd28a';
-    }
-    save.onclick = async function () {
-      var v = setEndpoint(input.value);
-      input.value = v;
-      showNote();
-      if (!v) return;
-      note.textContent = 'بختبر الاتصال بالوسيط…';
-      try {
-        var res = await fetch(v, { method: 'GET' });
-        var data = await res.json();
-        if (data && data.ok) {
-          var on = Object.keys(data.providers || {}).filter(function (k) { return data.providers[k]; });
-          note.textContent = 'الوسيط شغال. المزودون المفعّلون: ' + (on.length ? on.join(' ← ') : 'لا يوجد — ضيف المفاتيح في الوسيط');
-          note.style.color = on.length ? '#9fd0a5' : '#ff9d9d';
-        } else { showNote(); }
-      } catch (e) {
-        note.textContent = 'مش قادر أوصل للوسيط بالرابط ده. اتأكد إنه منشور والرابط صح.';
-        note.style.color = '#ff9d9d';
-      }
-    };
-    row.appendChild(input);
-    row.appendChild(save);
-    box.appendChild(sum);
-    box.appendChild(row);
-    box.appendChild(note);
-    main.appendChild(box);
-    showNote();
-  }
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', buildSettings);
-  else buildSettings();
-
   W.COGITO_API = {
     version: 'v2',
     getEndpoint: getEndpoint,
