@@ -300,20 +300,30 @@ function postJSON(url, body, timeoutMs, outerSignal) {
 }
 
 var PROVIDERS = [
-  { id: "Pollinations", timeout: 30000, call: function (q, lang, sig) {
-      /* Single user message: system-role breaks this endpoint's model alias. */
-      return postJSON("https://text.pollinations.ai/openai",
-        { model: "openai-fast", messages: [{ role: "user", content: joinedPrompt(q, lang) }] },
+  { id: "Kilo", timeout: 90000, call: function (q, lang, sig) {
+      /* include_reasoning:false — otherwise reasoning eats max_tokens
+         and content comes back empty (verified 2026-12-18). */
+      return postJSON("https://ai-gateway.kilo.ai/api/v1/chat/completions",
+        { model: "nvidia/nemotron-3.5-lightning:free", messages: chatMessages(q, lang),
+          max_tokens: 2000, include_reasoning: false },
         this.timeout, sig);
   }},
-  { id: "Kilo", timeout: 90000, call: function (q, lang, sig) {
+  { id: "KiloAuto", timeout: 90000, call: function (q, lang, sig) {
       return postJSON("https://ai-gateway.kilo.ai/api/v1/chat/completions",
-        { model: "nvidia/nemotron-3.5-lightning:free", messages: chatMessages(q, lang), max_tokens: 2000 },
+        { model: "kilo-auto/free", messages: chatMessages(q, lang),
+          max_tokens: 2000, include_reasoning: false },
         this.timeout, sig);
   }},
   { id: "LLM7", timeout: 45000, call: function (q, lang, sig) {
       return postJSON("https://api.llm7.io/v1/chat/completions",
         { model: "default", messages: chatMessages(q, lang), max_tokens: 800 },
+        this.timeout, sig);
+  }},
+  { id: "Pollinations", timeout: 30000, call: function (q, lang, sig) {
+      /* Classic API backend alias was broken server-side 2026-12-15..18
+         (400 openai/gpt-6-luna:classic); kept last in case it recovers. */
+      return postJSON("https://text.pollinations.ai/openai",
+        { model: "openai-fast", messages: [{ role: "user", content: joinedPrompt(q, lang) }] },
         this.timeout, sig);
   }}
 ];
@@ -344,11 +354,15 @@ function askProviders(question, lang) {
     raceCtrl.abort();
     return res;
   }, function () {
-    return attempt(PROVIDERS[2], null).catch(function () {
-      var err = new Error(errors.join(" | "));
-      err.details = errors.slice();
-      throw err;
-    });
+    /* Sequential fallbacks: LLM7, then Pollinations, then one Kilo retry. */
+    return attempt(PROVIDERS[2], null)
+      .catch(function () { return attempt(PROVIDERS[3], null); })
+      .catch(function () { return attempt(PROVIDERS[0], null); })
+      .catch(function () {
+        var err = new Error(errors.join(" | "));
+        err.details = errors.slice();
+        throw err;
+      });
   });
 }
 
