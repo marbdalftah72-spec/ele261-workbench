@@ -2841,7 +2841,7 @@ try{if(window.__avatarTest)window.__avatarTest.ask=ask;}catch(e){}
 (function(){
 'use strict';
 var WORKER='https://cogitolearn-answer.marbdalftah72.workers.dev';
-var VERSION='v8-20261218';
+var VERSION='v8.1-20261218';
 
 /* kill competing recognizers / UI */
 try{if(rec){var _r=rec;rec=null;_r.onend=null;_r.onerror=null;_r.onresult=null;try{_r.abort()}catch(e){}}}catch(e){}
@@ -2959,7 +2959,11 @@ async function speak8(text,isGreeting,langHint){
  try{if(audioEl)audioEl.pause()}catch(e){}
  speaking=true;try{stopRec8(false)}catch(e){}
  status8('بيتكلم…');
- var finished=false;
+ var finished=false,fellBack8=false;
+ var fallbackSpeak=function(fromText){
+  if(fellBack8||finished||gen!==speakGen8)return;fellBack8=true;
+  try{deviceSpeak(fromText||text,lang==='en'?'en-US':'ar-EG',realDone)}
+  catch(e){pending8={text:text,lang:lang};hearBtn.style.display='block';realDone()}};
  var done=function(){
   if(finished||gen!==speakGen8)return;finished=true;
   speaking=false;window.__busy=false;
@@ -2967,15 +2971,12 @@ async function speak8(text,isGreeting,langHint){
   status8(listening?'🔴 سامعك — اتكلم دلوقتي':'جاهز',!!listening);
   if(listening)setTimeout(function(){if(!speaking&&!window.__busy)startRec8()},500);
  };
+ var realDone=function(){clearTimeout(watchdog);done()};
  var watchdog=setTimeout(function(){
   if(finished||gen!==speakGen8)return;
   var audible=(!voiceEl.paused&&voiceEl.currentTime>0)||(window.speechSynthesis&&speechSynthesis.speaking);
-  if(!audible){
-   try{deviceSpeak(text,lang==='en'?'en-US':'ar-EG',done)}
-   catch(e){pending8={text:text,lang:lang};hearBtn.style.display='block';done()}
-  }
+  if(!audible)fallbackSpeak();
  },4500);
- var realDone=function(){clearTimeout(watchdog);done()};
  try{
   var parts=parts8(text),tl=lang;
   var fetchPart=function(i){
@@ -2989,23 +2990,13 @@ async function speak8(text,isGreeting,langHint){
   for(var i=0;i<parts.length;i++){
    if(gen!==speakGen8){clearTimeout(watchdog);return}
    var blob=await nextBlob;nextBlob=fetchPart(i+1);
-   if(!blob){
-    try{deviceSpeak(parts.slice(i).join(' '),lang==='en'?'en-US':'ar-EG',realDone)}
-    catch(e){pending8={text:text,lang:lang};hearBtn.style.display='block';realDone()}
-    return;
-   }
+   if(fellBack8)return;
+   if(!blob){fallbackSpeak(parts.slice(i).join(' '));return}
    var ok=await playBlob8(blob,gen);
-   if(!ok&&gen===speakGen8){
-    try{deviceSpeak(parts.slice(i).join(' '),lang==='en'?'en-US':'ar-EG',realDone)}
-    catch(e){pending8={text:text,lang:lang};hearBtn.style.display='block';realDone()}
-    return;
-   }
+   if(!ok&&gen===speakGen8){fallbackSpeak(parts.slice(i).join(' '));return}
   }
   realDone();
- }catch(e){
-  try{deviceSpeak(text,lang==='en'?'en-US':'ar-EG',realDone)}
-  catch(e2){pending8={text:text,lang:lang};hearBtn.style.display='block';realDone()}
- }
+ }catch(e){fallbackSpeak()}
 }
 
 /* ---------- evidence from uploaded files ---------- */
@@ -3060,7 +3051,8 @@ var seq8=0;
 async function ask8(q,voiceLang){
  q=String(q||'').trim();if(!q)return;
  var my=++seq8;
- var lang=explicit8(q)||((voiceLang==='ar'||voiceLang==='en')?voiceLang:langOfText(q));
+ var lang=explicit8(q)||((voiceLang==='ar'||voiceLang==='en')?voiceLang:
+   ((window.__userChangedLang8&&selected8()!=='auto')?selected8():langOfText(q)));
  window.__busy=true;window.__busySince=Date.now();
  var ansEl=$('ans');
  var inst=instant8(q,lang);
