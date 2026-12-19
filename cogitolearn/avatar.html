@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- v39 different voice route: self-update cache bypass (GitHub Pages max-age=600 kept phones on broken v37), playback AudioContext fully separate from microphone VAD context (shared context routed sound to earpiece), mic context suspended before speaking, WebAudio-first playback with compressor boost, element fallback. No listen button, automatic listen/speak. Original design/background/hologram unchanged. --><html lang="ar" dir="rtl"><head><meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate"><meta http-equiv="Pragma" content="no-cache"><meta charset="utf-8">
+<!-- v40 different voice route: self-update cache bypass (GitHub Pages max-age=600 kept phones on broken v37), playback AudioContext fully separate from microphone VAD context (shared context routed sound to earpiece), mic context suspended before speaking, WebAudio-first playback with compressor boost, element fallback. No listen button, automatic listen/speak. Original design/background/hologram unchanged. --><html lang="ar" dir="rtl"><head><meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate"><meta http-equiv="Pragma" content="no-cache"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#000">
 <title>CogitoLearn</title><style>
 *{box-sizing:border-box}html,body{overflow-x:hidden}body{margin:0;background:#000;color:#fff;font-family:system-ui,Arial}
@@ -74,7 +74,7 @@ const $=id=>document.getElementById(id);
 const status=$("status"),aEl=$("ans"),player=$("player"),vid=$("vid");let evidence="",sourceName="";
 let stream=null,rec=null,chunks=[],recording=false,busy=false,stopTimer=null,analyser=null,vadTimer=null,heardSpeech=false,silenceSince=0;
 let actx=null,micCtx=null,vadSource=null,langTouched=false,elUnlocked=false,starting=false,stopHandled=false,history=[],recStart=0,pendingBlobs=[];
-const PAGE_VERSION=39;
+const PAGE_VERSION=40;
 const SILENT="data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=";
 function setStatus(s){status.textContent="";status.style.display="none";}
 function langOf(t){return /[\u0600-\u06FF]/.test(t)?"ar":"en";}
@@ -241,7 +241,7 @@ async function askAndSpeak(question){
 function chunksOf(text){
   const parts=text.match(/[^.!؟?\n]+[.!؟?]?/g)||[text];
   const out=[];let cur="";
-  const cap=()=>290;
+  const cap=()=>out.length?290:140;
   for(const part of parts){
     let t=part.trim();if(!t)continue;
     while(t.length>cap()){
@@ -256,7 +256,7 @@ function chunksOf(text){
   return out.length?out:[text.slice(0,200)];
 }
 async function fetchTts(part,lang){
-  for(let attempt=0;attempt<2;attempt++){
+  for(let attempt=0;attempt<1;attempt++){
     try{
       const r=await fetchT(W+"/tts",{method:"POST",headers:{"Content-Type":"application/json"},
         body:JSON.stringify({text:part,lang})},20000,async resp=>{
@@ -271,7 +271,7 @@ async function fetchTts(part,lang){
   return null;
 }
 async function fetchTtsAuto(part,lang){
-  for(let round=0;round<4;round++){
+  for(let round=0;round<6;round++){
     const blob=await fetchTts(part,lang);
     if(blob)return blob;
     await new Promise(r=>setTimeout(r,700));
