@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- v34 no-slash no-symbol clean-voice: full original v26 design/background/hologram button restored; only the v28 voice fix script (WebAudio tap-unlock, mic stopped before speaking, tap-to-hear, male server voice) replaces the old layered scripts. --><html lang="ar" dir="rtl"><head><meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate"><meta http-equiv="Pragma" content="no-cache"><meta charset="utf-8">
+<!-- v35 automatic listen and speak: original design/background/hologram button unchanged; NO press-to-hear button anywhere; microphone starts automatically, answer speech starts automatically with automatic retries. --><html lang="ar" dir="rtl"><head><meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate"><meta http-equiv="Pragma" content="no-cache"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#000">
 <title>CogitoLearn</title><style>
 *{box-sizing:border-box}html,body{overflow-x:hidden}body{margin:0;background:#000;color:#fff;font-family:system-ui,Arial}
@@ -58,7 +58,6 @@ poster="data:image/jpeg;base64,/9j//gAQTGF2YzYyLjI4LjEwMgD/2wBDAAgICAkICQsLCwsLC
 <div class="row"><button id="mic" class="primary">🎤 سامعك</button></div>
 <div class="row"><input id="q" aria-label="اسأل أي سؤال" placeholder="اسأل أي سؤال"><button class="primary" id="ask" style="flex:0">اسأل</button></div>
 <div id="ans" role="status" aria-live="polite"></div>
-<button id="hear" style="display:none;width:100%;margin-top:10px;background:#30d158;color:#000;border:0;padding:16px;font-size:18px">🔊 دوس هنا عشان تسمع الإجابة</button>
 <audio id="player" preload="auto"></audio>
 </main>
 <div id="holo" role="dialog" aria-modal="true" aria-label="الهولوجرام"><div class="mark"></div><button id="holoClose">إغلاق</button></div>
@@ -75,7 +74,7 @@ const W="https://cogitolearn-answer.marbdalftah72.workers.dev";
 const $=id=>document.getElementById(id);
 const status=$("status"),aEl=$("ans"),micBtn=$("mic"),player=$("player"),vid=$("vid");let evidence="",sourceName="";
 let stream=null,rec=null,chunks=[],recording=false,busy=false,stopTimer=null,analyser=null,vadTimer=null,heardSpeech=false,silenceSince=0;
-let actx=null,pendingBlob=null,pendingLang='ar',vadCtx=null,langTouched=false,elUnlocked=false,starting=false,stopHandled=false,pendingText='',history=[];
+let actx=null,vadCtx=null,langTouched=false,elUnlocked=false,starting=false,stopHandled=false,history=[];
 const SILENT="data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=";
 function setStatus(s){status.textContent="";status.style.display="none";}
 function langOf(t){return /[\u0600-\u06FF]/.test(t)?"ar":"en";}
@@ -100,6 +99,8 @@ function stopMicTracks(){
 async function ensureMic(){
   if(stream&&stream.active)return;
   stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:true,autoGainControl:true,channelCount:1}});
+  unlockAudio();
+  try{if(actx&&actx.state!=="running")await Promise.race([actx.resume(),new Promise(r=>setTimeout(r,800))]);}catch(e){}
 }
 function pickMime(){
   const list=["audio/webm;codecs=opus","audio/webm","audio/mp4","audio/ogg;codecs=opus"];
@@ -263,54 +264,39 @@ async function playBlob(blob){
   }catch(e){}
   return false;
 }
+async function fetchTtsAuto(part,lang){
+  for(let round=0;round<4;round++){
+    const blob=await fetchTts(part,lang);
+    if(blob)return blob;
+    await new Promise(r=>setTimeout(r,700));
+  }
+  return null;
+}
+async function playBlobAuto(blob){
+  for(let attempt=0;attempt<15;attempt++){
+    unlockAudio();
+    try{if(actx&&actx.state!=="running")await Promise.race([actx.resume(),new Promise(r=>setTimeout(r,700))]);}catch(e){}
+    if(await playBlob(blob))return true;
+    await new Promise(r=>setTimeout(r,800));
+  }
+  return false;
+}
 async function speak(text,lang){
   stopMicTracks();
   setStatus("بيتكلم…");
-  $("hear").style.display="none";
   try{vid.currentTime=0;vid.play().catch(()=>{});}catch(e){}
   const clean=String(text).replace(/```[\s\S]*?```/g," ").replace(/!?\[([^\]]*)\]\([^)]*\)/g,"$1").replace(/https?:\/\/\S+/g," ").replace(/\S+@\S+/g," ").replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}]/gu," ").replace(/[\\/\[\](){}<>#*_`~|@$%^&+=:;\"\'«»•·\u2013\u2014\u2212-]/g," ").replace(/([.!؟?،,])\1+/g,"$1").replace(/\s+([.!؟?،,])/g,"$1").replace(/\s+/g," ").trim();
   const parts=chunksOf(clean||text);
-  let nextP=parts.length?fetchTts(parts[0],lang):null;
+  let nextP=parts.length?fetchTtsAuto(parts[0],lang):null;
   for(let i=0;i<parts.length;i++){
     const blob=await nextP;
-    nextP=i+1<parts.length?fetchTts(parts[i+1],lang):null;
-    if(!blob){
-      pendingBlob=null;pendingText=parts.slice(i).join(" ");pendingLang=lang;
-      $("hear").style.display="block";
-      setStatus("الصوت ما اشتغلش — دوس الزر الأخضر");
-      try{vid.pause();}catch(e){}
-      return;
-    }
-    const ok=await playBlob(blob);
-    if(!ok){
-      pendingBlob=blob;pendingText=parts.slice(i+1).join(" ");pendingLang=lang;
-      $("hear").style.display="block";
-      setStatus("دوس الزر الأخضر عشان تسمع الإجابة");
-      try{vid.pause();}catch(e){}
-      return;
-    }
+    nextP=i+1<parts.length?fetchTtsAuto(parts[i+1],lang):null;
+    if(!blob)continue;
+    await playBlobAuto(blob);
   }
   try{vid.pause();}catch(e){}
   setStatus("");autoListen();
 }
-$("hear").onclick=async()=>{
-  unlockAudio();
-  if(!pendingBlob&&!pendingText)return;
-  $("hear").style.display="none";
-  const blob=pendingBlob,rest=pendingText,lg=pendingLang;
-  pendingBlob=null;pendingText="";
-  if(blob){
-    setStatus("بيتكلم…");
-    try{vid.currentTime=0;vid.play().catch(()=>{});}catch(e){}
-    const ok=await playBlob(blob);
-    try{vid.pause();}catch(e){}
-    if(!ok){pendingBlob=blob;pendingText=rest;$("hear").style.display="block";setStatus("الصوت ما اشتغلش — دوس تاني");return;}
-    if(rest){await speak(rest,lg);return;}
-    setStatus("");autoListen();
-  }else{
-    await speak(rest,lg);
-  }
-};
 document.addEventListener("pointerdown",unlockAudio,{passive:true});
 micBtn.onclick=async()=>{
   if(starting)return;
