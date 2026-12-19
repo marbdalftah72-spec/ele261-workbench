@@ -74,7 +74,7 @@ const $=id=>document.getElementById(id);
 const status=$("status"),aEl=$("ans"),player=$("player"),vid=$("vid");let evidence="",sourceName="";
 let stream=null,rec=null,chunks=[],recording=false,busy=false,stopTimer=null,analyser=null,vadTimer=null,heardSpeech=false,silenceSince=0;
 let actx=null,micCtx=null,vadSource=null,langTouched=false,elUnlocked=false,starting=false,stopHandled=false,history=[],recStart=0,pendingBlobs=[];
-const PAGE_VERSION=43;
+const PAGE_VERSION=44;
 const SILENT="data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=";
 function setStatus(s){status.textContent="";status.style.display="none";}
 function langOf(t){return /[\u0600-\u06FF]/.test(t)?"ar":"en";}
@@ -596,7 +596,15 @@ async function extractAny6(f){
   if(/\.(docx|pptx|xlsx|odt|ods|odp|epub|zip|jar)$/i.test(name)||
      (buf.byteLength>4&&new DataView(buf).getUint32(0,true)===0x04034b50))
     return unzipText6(buf);
-  if(/\.pdf$/i.test(name)||type==='application/pdf')return pdfText6(buf);
+  if(/\.pdf$/i.test(name)||type==='application/pdf'){
+    var local='';try{local=await pdfText6(buf);}catch(e){}
+    if(local&&local.trim().length>200)return local;
+    try{
+      var res=await fetch(W+'/extract-pdf',{method:'POST',headers:{'Content-Type':'application/pdf'},body:f});
+      if(res.ok){var d=await res.json();if(d.text&&d.text.trim())return d.text;}
+    }catch(e){}
+    return local;
+  }
   return binaryStrings(buf);
 }
 
