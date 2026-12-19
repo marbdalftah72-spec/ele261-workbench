@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- v36 clean-audio automatic listen and speak: original design/background/hologram button unchanged; NO press-to-hear button anywhere; microphone starts automatically, answer speech starts automatically with automatic retries. --><html lang="ar" dir="rtl"><head><meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate"><meta http-equiv="Pragma" content="no-cache"><meta charset="utf-8">
+<!-- v37 NO listen button at all: microphone starts automatically on load and after every answer, speech plays automatically. Original design/background/hologram unchanged. --><html lang="ar" dir="rtl"><head><meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate"><meta http-equiv="Pragma" content="no-cache"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#000">
 <title>CogitoLearn</title><style>
 *{box-sizing:border-box}html,body{overflow-x:hidden}body{margin:0;background:#000;color:#fff;font-family:system-ui,Arial}
@@ -55,7 +55,6 @@ poster="data:image/jpeg;base64,/9j//gAQTGF2YzYyLjI4LjEwMgD/2wBDAAgICAkICQsLCwsLC
 <input id="file" type="file" multiple accept="*/*" hidden>
 <div id="chip" role="status" aria-live="polite"></div>
 <textarea id="paste" aria-label="الصق المحاضرة" placeholder="الصق المحاضرة هنا"></textarea>
-<div class="row"><button id="mic" class="primary">🎤 سامعك</button></div>
 <div class="row"><input id="q" aria-label="اسأل أي سؤال" placeholder="اسأل أي سؤال"><button class="primary" id="ask" style="flex:0">اسأل</button></div>
 <div id="ans" role="status" aria-live="polite"></div>
 <audio id="player" preload="auto"></audio>
@@ -72,9 +71,9 @@ poster="data:image/jpeg;base64,/9j//gAQTGF2YzYyLjI4LjEwMgD/2wBDAAgICAkICQsLCwsLC
 "use strict";
 const W="https://cogitolearn-answer.marbdalftah72.workers.dev";
 const $=id=>document.getElementById(id);
-const status=$("status"),aEl=$("ans"),micBtn=$("mic"),player=$("player"),vid=$("vid");let evidence="",sourceName="";
+const status=$("status"),aEl=$("ans"),player=$("player"),vid=$("vid");let evidence="",sourceName="";
 let stream=null,rec=null,chunks=[],recording=false,busy=false,stopTimer=null,analyser=null,vadTimer=null,heardSpeech=false,silenceSince=0;
-let actx=null,vadCtx=null,langTouched=false,elUnlocked=false,starting=false,stopHandled=false,history=[];
+let actx=null,vadCtx=null,langTouched=false,elUnlocked=false,starting=false,stopHandled=false,history=[],recStart=0,pendingBlobs=[];
 const SILENT="data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=";
 function setStatus(s){status.textContent="";status.style.display="none";}
 function langOf(t){return /[\u0600-\u06FF]/.test(t)?"ar":"en";}
@@ -115,18 +114,32 @@ async function startRec(){
   rec=null;
   for(const m of ["audio/webm;codecs=opus","audio/webm","audio/mp4","audio/ogg;codecs=opus",""]){
     try{if(m&&!(window.MediaRecorder&&MediaRecorder.isTypeSupported(m)))continue;
-      rec=new MediaRecorder(stream,m?{mimeType:m,audioBitsPerSecond:64000}:{audioBitsPerSecond:64000});break;}catch(e){}
+      rec=new MediaRecorder(stream,m?{mimeType:m}:undefined);break;}catch(e){}
   }
   if(!rec)throw new Error("no recorder");
-  rec.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data);};
+  rec.ondataavailable=e=>{if(e.data&&e.data.size){chunks.push(e.data);chunkVad(e.data.size);}};
   rec.onstop=onRecStop;
   rec.start(250);
-  recording=true;
-  micBtn.textContent="🎤 سامعك";
-  micBtn.classList.add("rec");
-  setStatus("سامعك — اتكلم دلوقتي");
+  recording=true;recStart=Date.now();
+  setStatus("");
   stopTimer=setTimeout(()=>{if(recording)stopRec();},15000);
   startVad();
+}
+
+function chunkVad(size){
+  // Fallback endpointing when AudioContext is suspended (no tap yet):
+  // opus VBR chunks are large during speech, tiny during silence.
+  if(!recording)return;
+  if(actx&&actx.state==="running")return; // analyser VAD handles it
+  const now=Date.now();
+  if(size>900){heardSpeech=true;silenceSince=0;}
+  else if(heardSpeech){
+    if(!silenceSince)silenceSince=now;
+    else if(now-silenceSince>900&&now-recStart>1200)stopRec();
+  }else if(now-recStart>9000){
+    // heard nothing: restart listening fresh instead of transcribing silence
+    heardSpeech=false;silenceSince=0;recStart=now;chunks=[];
+  }
 }
 function startVad(){
   try{
@@ -150,11 +163,9 @@ function startVad(){
 }
 function stopRec(){
   if(!recording)return;
-  recording=false;busy=true;micBtn.disabled=true;
+  recording=false;busy=true;
   clearTimeout(stopTimer);clearInterval(vadTimer);
   try{if(vadCtx){vadCtx.close();vadCtx=null;}}catch(e){}
-  micBtn.classList.remove("rec");
-  micBtn.textContent="🎤 سامعك";
   try{rec.stop();}catch(e){onRecStop();}
 }
 async function onRecStop(){
@@ -164,8 +175,8 @@ async function onRecStop(){
   const myChunks=chunks;chunks=[];
   const type=((rec&&rec.mimeType)||(myChunks.find(c=>c.type)||{}).type||"application/octet-stream").split(";")[0];
   const blob=new Blob(myChunks,{type});
-  busy=true;micBtn.disabled=true;
-  if(blob.size<200){busy=false;micBtn.disabled=false;autoListen();return;}
+  busy=true;
+  if(blob.size<200){busy=false;autoListen();return;}
   try{
     setStatus("بفكّر…");
     const sel=$("lang").value;
@@ -183,7 +194,7 @@ async function onRecStop(){
     await askAndSpeak(question);
   }catch(e){
     autoListen();
-  }finally{busy=false;micBtn.disabled=false;autoListen();}
+  }finally{busy=false;autoListen();}
 }
 async function askAndSpeak(question){
   aEl.textContent="";
@@ -234,52 +245,47 @@ async function fetchTts(part,lang){
   }
   return null;
 }
-async function playBlob(blob){
-  // 1) WebAudio (context unlocked by the user's tap) — not subject to delayed-autoplay block
+async function playViaElement(blob){
+  const url=URL.createObjectURL(blob);
+  try{
+    player.src=url;player.volume=1;player.muted=false;
+    await player.play();
+    await new Promise(res=>{player.onended=res;player.onerror=res;setTimeout(res,90000);});
+    return true;
+  }catch(e){return false;}finally{URL.revokeObjectURL(url);}
+}
+async function playViaWebAudio(blob){
   try{
     if(!actx)unlockAudio();
-    if(actx.state!=="running")await Promise.race([actx.resume(),new Promise(r=>setTimeout(r,1000))]);
-    if(actx.state!=="running")throw new Error("ctx not running");
+    if(actx.state!=="running")await Promise.race([actx.resume(),new Promise(r=>setTimeout(r,600))]);
+    if(actx.state!=="running")return false;
     const buf=await blob.arrayBuffer();
     const audio=await actx.decodeAudioData(buf.slice(0));
-    await new Promise((res,rej)=>{
+    await new Promise(res=>{
       const src=actx.createBufferSource();src.buffer=audio;
-      const g=actx.createGain();
-      let peak=0;try{const d=audio.getChannelData(0);for(let i=0;i<d.length;i+=7){const v=Math.abs(d[i]);if(v>peak)peak=v;}}catch(e){}
-      const t0=actx.currentTime;g.gain.setValueAtTime(0,t0);g.gain.linearRampToValueAtTime(0.82,t0+0.02);g.gain.setValueAtTime(0.82,Math.max(t0+0.02,t0+audio.duration-0.08));g.gain.linearRampToValueAtTime(0,t0+audio.duration);
+      const g=actx.createGain();const t0=actx.currentTime;
+      g.gain.setValueAtTime(0,t0);g.gain.linearRampToValueAtTime(1,t0+0.02);
+      g.gain.setValueAtTime(1,Math.max(t0+0.02,t0+audio.duration-0.08));
+      g.gain.linearRampToValueAtTime(0,t0+audio.duration);
       src.connect(g);g.connect(actx.destination);
-      src.onended=res;src.start(0);
-      setTimeout(res,(audio.duration+2)*1000);
+      src.onended=res;src.start(0);setTimeout(res,(audio.duration+2)*1000);
     });
     return true;
-  }catch(e){}
-  // 2) audio element fallback
-  try{
-    const url=URL.createObjectURL(blob);
-    player.src=url;player.volume=1;
-    await player.play();
-    await new Promise(res=>{player.onended=res;player.onerror=res;setTimeout(res,60000);});
-    URL.revokeObjectURL(url);
-    return true;
-  }catch(e){}
-  return false;
-}
-async function fetchTtsAuto(part,lang){
-  for(let round=0;round<4;round++){
-    const blob=await fetchTts(part,lang);
-    if(blob)return blob;
-    await new Promise(r=>setTimeout(r,700));
-  }
-  return null;
+  }catch(e){return false;}
 }
 async function playBlobAuto(blob){
-  for(let attempt=0;attempt<15;attempt++){
-    unlockAudio();
-    try{if(actx&&actx.state!=="running")await Promise.race([actx.resume(),new Promise(r=>setTimeout(r,700))]);}catch(e){}
-    if(await playBlob(blob))return true;
-    await new Promise(r=>setTimeout(r,800));
-  }
+  unlockAudio();
+  if(await playViaElement(blob))return true;
+  if(await playViaWebAudio(blob))return true;
+  // Browser blocked sound before any touch: keep the answer and play it
+  // automatically on the next touch anywhere on the page. No button.
+  pendingBlobs.push(blob);
   return false;
+}
+async function flushPending(){
+  if(!pendingBlobs.length||busy)return;
+  const q=pendingBlobs;pendingBlobs=[];
+  for(const b of q){if(!(await playViaElement(b)))await playViaWebAudio(b);}
 }
 async function speak(text,lang){
   stopMicTracks();
@@ -297,21 +303,12 @@ async function speak(text,lang){
   try{vid.pause();}catch(e){}
   setStatus("");autoListen();
 }
-document.addEventListener("pointerdown",unlockAudio,{passive:true});
-micBtn.onclick=async()=>{
-  if(starting)return;
-  if(recording){stopRec();return;}
-  if(busy)return;
-  starting=true;
-  try{await startRec();}
-  catch(e){stopMicTracks();setStatus("اسمح بالميكروفون من المتصفح وبعدين دوس تاني");}
-  finally{starting=false;}
-};
+document.addEventListener("pointerdown",()=>{unlockAudio();flushPending();},{passive:true});
 $("ask").onclick=async()=>{
   const question=$("q").value.trim();if(!question||busy||recording||starting)return;
-  busy=true;micBtn.disabled=true;
+  busy=true;
   try{unlockAudio();await askAndSpeak(question);}
-  finally{busy=false;micBtn.disabled=false;autoListen();}
+  finally{busy=false;autoListen();}
 };
 $("lang").addEventListener("change",()=>{langTouched=true;});
 $("q").addEventListener("keydown",e=>{if(e.key!=="Enter")return;e.preventDefault();if(e.isComposing||e.repeat)return;$("ask").click();});
