@@ -34,7 +34,7 @@ border-radius:12px;padding:12px;font:inherit;min-height:80px}
 border:0;transform:translate(-50%,-50%);z-index:2;pointer-events:none;width:22.1vmin;height:22.1vmin}
 #holoClose{position:absolute;bottom:14px;right:14px;z-index:2}
 button,select,input,textarea:focus-visible{outline:3px solid #fff;outline-offset:2px}.hv{filter:brightness(1.18) contrast(1.06)}@media (orientation:landscape) and (max-height:500px){video.main{height:38dvh}main{max-width:720px}}#holoClose{transition:opacity .4s}#holoClose.hide{opacity:0;pointer-events:none}/* v23 clean professional UI: no text comments over the video */
-#status{font-size:0;width:12px;height:12px;padding:0;border-radius:50%;background:#3a3a3a;bottom:12px;box-shadow:0 0 0 3px rgba(0,0,0,.35)}
+#status{font-size:13px;width:auto;height:auto;padding:5px 14px;border-radius:99px;background:rgba(0,0,0,.7);bottom:8px}
 #status.live{background:#e02323}
 #ans:empty{display:none}
 #chip{font-size:12px;color:#8fae94}
@@ -2846,7 +2846,7 @@ try{if(window.__avatarTest)window.__avatarTest.ask=ask;}catch(e){}
 (function(){
 'use strict';
 var WORKER='https://cogitolearn-answer.marbdalftah72.workers.dev';
-var VERSION='v25-20261219-server-voice-webaudio';
+var VERSION='v26-20261219-mic-vad-auto-lang';
 /* v21 NO FEMALE EVER: device speechSynthesis is disabled as a voice source.
    Older layers could pick an unnamed/default (female) device voice, and
    name matching has holes (Amanda/Erica contain male substrings). The only
@@ -2908,6 +2908,8 @@ function unlock8(){
  try{var AC=window.AudioContext||window.webkitAudioContext;
   if(AC){window.__ac8=window.__ac8||new AC();if(window.__ac8.state==='suspended')window.__ac8.resume();try{var _b=window.__ac8.createBuffer(1,1,22050);var _src=window.__ac8.createBufferSource();_src.buffer=_b;_src.connect(window.__ac8.destination);_src.start(0);}catch(e){}}}catch(e){}
  try{if(window.speechSynthesis)speechSynthesis.resume();}catch(e){} /* v20: never prime with default voice */
+ try{if(typeof audioCtx!=='undefined'&&audioCtx&&audioCtx.state==='suspended')audioCtx.resume();}catch(e){}
+ try{if(listening&&!speaking&&!window.__busy&&typeof startRec8==='function')setTimeout(startRec8,60);}catch(e){}
  if(pending8&&!speaking){var q=pending8;pending8=null;speak8(q.text,false,q.lang);}
 }
 ['pointerdown','touchend','click','keydown'].forEach(function(ev){
@@ -2950,7 +2952,13 @@ function playBlob8(blob,gen){
      try{startMove()}catch(e){}status8('بيتكلم…');
      src.start(0);
      setTimeout(function(){finishW(true)},(buf.duration+2)*1000);
-    }).catch(function(){finishW(false)});
+    }).catch(function(){ /* v26: element fallback if WebAudio decode/resume fails */
+     try{var u=URL.createObjectURL(blob);voiceEl.src=u;voiceEl.muted=false;voiceEl.volume=1;
+      voiceEl.onended=function(){try{URL.revokeObjectURL(u)}catch(e){}finishW(true)};
+      voiceEl.onerror=function(){finishW(false)};
+      var pp=voiceEl.play();if(pp&&pp.catch)pp.catch(function(){finishW(false)});
+      setTimeout(function(){finishW(voiceEl.currentTime>0.2)},45000);
+     }catch(e){finishW(false)}});
    };
    if(ac.state==='suspended'){ac.resume().then(tryPlay).catch(tryPlay)}else tryPlay();
    return;
@@ -3315,12 +3323,12 @@ function wav8(){
 async function finish8(){
  capturing=false;
  var dur=Date.now()-speechAt;
- if(dur<350||!pcm.length){pcm=[];return}
+ if(dur<250||!pcm.length){pcm=[];return}
  transcribing=true;window.__busy=true;window.__busySince=Date.now();
  status8('بفكّر…',true);
  try{
   var wav=wav8();pcm=[];
-  var want=window.__userChangedLang8?selected8():(window.__lastLang||'ar'); /* v17: forced single-lang Whisper, follows last spoken language */
+  var want=window.__userChangedLang8?selected8():'auto'; /* v26: auto dual-pass ar+en, never force wrong language */
   var ctl=('AbortController'in window)?new AbortController():null;
   var timer=ctl?setTimeout(function(){ctl.abort()},10000):null;
   var r=await fetch(WORKER+'/transcribe'+(want==='auto'?'':'?lang='+want),
@@ -3355,15 +3363,15 @@ function vad8(){
  if(now<(window.__echoGuardUntil||0)){capturing=false;pcm=[];preRoll=[];
   noise=noise*0.95+Math.min(level,0.05)*0.05;return}
  if(!capturing){
-  noise=noise*0.95+Math.min(level,0.05)*0.05;
-  if(level>Math.max(0.018,noise*3.0)){
+  if(level<0.03)noise=noise*0.95+Math.min(level,0.03)*0.05;
+  if(level>Math.max(0.011,noise*2.1)){
    capturing=true;speechAt=now;loudAt=now;
    pcm=preRoll.slice();preRoll=[];
    status8('🔴 سامعك… اتكلم',true);
   }
  }else{
-  if(level>Math.max(0.013,noise*2.0))loudAt=now;
-  if(now-loudAt>320||now-speechAt>20000)finish8();
+  if(level>Math.max(0.009,noise*1.6))loudAt=now;
+  if(now-loudAt>600||now-speechAt>20000)finish8();
  }
 }
 var startPending8=false;
@@ -3398,7 +3406,7 @@ async function autoStart8(){
 }
 setInterval(function(){
  try{
-  if(window.__busy&&!speaking&&!transcribing&&window.__busySince&&Date.now()-window.__busySince>30000)window.__busy=false;
+  if(window.__busy&&!speaking&&!transcribing&&window.__busySince&&Date.now()-window.__busySince>20000)window.__busy=false;
   if(speaking&&speakingSince&&Date.now()-speakingSince>60000){
    speaking=false;window.__busy=false;
    try{speechSynthesis.cancel()}catch(e){}try{voiceEl.pause()}catch(e){}
