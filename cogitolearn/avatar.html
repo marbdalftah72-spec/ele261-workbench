@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- v35 automatic listen and speak: original design/background/hologram button unchanged; NO press-to-hear button anywhere; microphone starts automatically, answer speech starts automatically with automatic retries. --><html lang="ar" dir="rtl"><head><meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate"><meta http-equiv="Pragma" content="no-cache"><meta charset="utf-8">
+<!-- v36 clean-audio automatic listen and speak: original design/background/hologram button unchanged; NO press-to-hear button anywhere; microphone starts automatically, answer speech starts automatically with automatic retries. --><html lang="ar" dir="rtl"><head><meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate"><meta http-equiv="Pragma" content="no-cache"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#000">
 <title>CogitoLearn</title><style>
 *{box-sizing:border-box}html,body{overflow-x:hidden}body{margin:0;background:#000;color:#fff;font-family:system-ui,Arial}
@@ -205,7 +205,7 @@ async function askAndSpeak(question){
 function chunksOf(text){
   const parts=text.match(/[^.!؟?\n]+[.!؟?]?/g)||[text];
   const out=[];let cur="";
-  const cap=()=>out.length===0?90:220;
+  const cap=()=>290;
   for(const part of parts){
     let t=part.trim();if(!t)continue;
     while(t.length>cap()){
@@ -246,7 +246,7 @@ async function playBlob(blob){
       const src=actx.createBufferSource();src.buffer=audio;
       const g=actx.createGain();
       let peak=0;try{const d=audio.getChannelData(0);for(let i=0;i<d.length;i+=7){const v=Math.abs(d[i]);if(v>peak)peak=v;}}catch(e){}
-      g.gain.value=0.82;
+      const t0=actx.currentTime;g.gain.setValueAtTime(0,t0);g.gain.linearRampToValueAtTime(0.82,t0+0.02);g.gain.setValueAtTime(0.82,Math.max(t0+0.02,t0+audio.duration-0.08));g.gain.linearRampToValueAtTime(0,t0+audio.duration);
       src.connect(g);g.connect(actx.destination);
       src.onended=res;src.start(0);
       setTimeout(res,(audio.duration+2)*1000);
