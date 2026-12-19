@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- v37 NO listen button at all: microphone starts automatically on load and after every answer, speech plays automatically. Original design/background/hologram unchanged. --><html lang="ar" dir="rtl"><head><meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate"><meta http-equiv="Pragma" content="no-cache"><meta charset="utf-8">
+<!-- v38 voice fix: restored missing fetchTtsAuto (v37 speak() threw, so no voice at all); blocked audio retries and is never dropped. v37 NO listen button at all: microphone starts automatically on load and after every answer, speech plays automatically. Original design/background/hologram unchanged. --><html lang="ar" dir="rtl"><head><meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate"><meta http-equiv="Pragma" content="no-cache"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#000">
 <title>CogitoLearn</title><style>
 *{box-sizing:border-box}html,body{overflow-x:hidden}body{margin:0;background:#000;color:#fff;font-family:system-ui,Arial}
@@ -245,6 +245,14 @@ async function fetchTts(part,lang){
   }
   return null;
 }
+async function fetchTtsAuto(part,lang){
+  for(let round=0;round<4;round++){
+    const blob=await fetchTts(part,lang);
+    if(blob)return blob;
+    await new Promise(r=>setTimeout(r,700));
+  }
+  return null;
+}
 async function playViaElement(blob){
   const url=URL.createObjectURL(blob);
   try{
@@ -274,18 +282,26 @@ async function playViaWebAudio(blob){
   }catch(e){return false;}
 }
 async function playBlobAuto(blob){
-  unlockAudio();
-  if(await playViaElement(blob))return true;
-  if(await playViaWebAudio(blob))return true;
+  for(let attempt=0;attempt<12;attempt++){
+    unlockAudio();
+    if(await playViaElement(blob))return true;
+    if(await playViaWebAudio(blob))return true;
+    await new Promise(r=>setTimeout(r,800));
+  }
   // Browser blocked sound before any touch: keep the answer and play it
   // automatically on the next touch anywhere on the page. No button.
   pendingBlobs.push(blob);
   return false;
 }
 async function flushPending(){
-  if(!pendingBlobs.length||busy)return;
+  if(!pendingBlobs.length)return;
   const q=pendingBlobs;pendingBlobs=[];
-  for(const b of q){if(!(await playViaElement(b)))await playViaWebAudio(b);}
+  for(const b of q){
+    unlockAudio();
+    if(await playViaElement(b))continue;
+    if(await playViaWebAudio(b))continue;
+    pendingBlobs.push(b);
+  }
 }
 async function speak(text,lang){
   stopMicTracks();
