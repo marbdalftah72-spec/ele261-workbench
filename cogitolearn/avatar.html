@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- v33 auto-listen no-comments clean-voice: full original v26 design/background/hologram button restored; only the v28 voice fix script (WebAudio tap-unlock, mic stopped before speaking, tap-to-hear, male server voice) replaces the old layered scripts. --><html lang="ar" dir="rtl"><head><meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate"><meta http-equiv="Pragma" content="no-cache"><meta charset="utf-8">
+<!-- v34 no-slash no-symbol clean-voice: full original v26 design/background/hologram button restored; only the v28 voice fix script (WebAudio tap-unlock, mic stopped before speaking, tap-to-hear, male server voice) replaces the old layered scripts. --><html lang="ar" dir="rtl"><head><meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate"><meta http-equiv="Pragma" content="no-cache"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#000">
 <title>CogitoLearn</title><style>
 *{box-sizing:border-box}html,body{overflow-x:hidden}body{margin:0;background:#000;color:#fff;font-family:system-ui,Arial}
@@ -204,7 +204,7 @@ async function askAndSpeak(question){
 function chunksOf(text){
   const parts=text.match(/[^.!؟?\n]+[.!؟?]?/g)||[text];
   const out=[];let cur="";
-  const cap=()=>out.length===0?45:220;
+  const cap=()=>out.length===0?90:220;
   for(const part of parts){
     let t=part.trim();if(!t)continue;
     while(t.length>cap()){
@@ -245,10 +245,8 @@ async function playBlob(blob){
       const src=actx.createBufferSource();src.buffer=audio;
       const g=actx.createGain();
       let peak=0;try{const d=audio.getChannelData(0);for(let i=0;i<d.length;i+=7){const v=Math.abs(d[i]);if(v>peak)peak=v;}}catch(e){}
-      g.gain.value=0.9;
-      const comp=actx.createDynamicsCompressor();
-      comp.threshold.value=-3;comp.ratio.value=20;comp.attack.value=0.003;comp.release.value=0.25;
-      src.connect(g);g.connect(comp);comp.connect(actx.destination);
+      g.gain.value=0.82;
+      src.connect(g);g.connect(actx.destination);
       src.onended=res;src.start(0);
       setTimeout(res,(audio.duration+2)*1000);
     });
@@ -270,7 +268,7 @@ async function speak(text,lang){
   setStatus("بيتكلم…");
   $("hear").style.display="none";
   try{vid.currentTime=0;vid.play().catch(()=>{});}catch(e){}
-  const clean=String(text).replace(/```[\s\S]*?```/g," ").replace(/!?\[([^\]]*)\]\([^)]*\)/g,"$1").replace(/https?:\/\/\S+/g," ").replace(/[#*_`~|]/g," ").replace(/\s+/g," ").trim();
+  const clean=String(text).replace(/```[\s\S]*?```/g," ").replace(/!?\[([^\]]*)\]\([^)]*\)/g,"$1").replace(/https?:\/\/\S+/g," ").replace(/\S+@\S+/g," ").replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}]/gu," ").replace(/[\\/\[\](){}<>#*_`~|@$%^&+=:;\"\'«»•·\u2013\u2014\u2212-]/g," ").replace(/([.!؟?،,])\1+/g,"$1").replace(/\s+([.!؟?،,])/g,"$1").replace(/\s+/g," ").trim();
   const parts=chunksOf(clean||text);
   let nextP=parts.length?fetchTts(parts[0],lang):null;
   for(let i=0;i<parts.length;i++){
