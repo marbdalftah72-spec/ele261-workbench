@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- v41 element-first playback + prefetched greeting on first touch + silent-loop audio session; different voice route: self-update cache bypass (GitHub Pages max-age=600 kept phones on broken v37), playback AudioContext fully separate from microphone VAD context (shared context routed sound to earpiece), mic context suspended before speaking, WebAudio-first playback with compressor boost, element fallback. No listen button, automatic listen/speak. Original design/background/hologram unchanged. --><html lang="ar" dir="rtl"><head><meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate"><meta http-equiv="Pragma" content="no-cache"><meta charset="utf-8">
+<!-- v35 automatic listen and speak: original design/background/hologram button unchanged; NO press-to-hear button anywhere; microphone starts automatically, answer speech starts automatically with automatic retries. --><html lang="ar" dir="rtl"><head><meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate"><meta http-equiv="Pragma" content="no-cache"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#000">
 <title>CogitoLearn</title><style>
 *{box-sizing:border-box}html,body{overflow-x:hidden}body{margin:0;background:#000;color:#fff;font-family:system-ui,Arial}
@@ -55,6 +55,7 @@ poster="data:image/jpeg;base64,/9j//gAQTGF2YzYyLjI4LjEwMgD/2wBDAAgICAkICQsLCwsLC
 <input id="file" type="file" multiple accept="*/*" hidden>
 <div id="chip" role="status" aria-live="polite"></div>
 <textarea id="paste" aria-label="الصق المحاضرة" placeholder="الصق المحاضرة هنا"></textarea>
+<div class="row"><button id="mic" class="primary">🎤 سامعك</button></div>
 <div class="row"><input id="q" aria-label="اسأل أي سؤال" placeholder="اسأل أي سؤال"><button class="primary" id="ask" style="flex:0">اسأل</button></div>
 <div id="ans" role="status" aria-live="polite"></div>
 <audio id="player" preload="auto"></audio>
@@ -71,10 +72,9 @@ poster="data:image/jpeg;base64,/9j//gAQTGF2YzYyLjI4LjEwMgD/2wBDAAgICAkICQsLCwsLC
 "use strict";
 const W="https://cogitolearn-answer.marbdalftah72.workers.dev";
 const $=id=>document.getElementById(id);
-const status=$("status"),aEl=$("ans"),player=$("player"),vid=$("vid");let evidence="",sourceName="";
+const status=$("status"),aEl=$("ans"),micBtn=$("mic"),player=$("player"),vid=$("vid");let evidence="",sourceName="";
 let stream=null,rec=null,chunks=[],recording=false,busy=false,stopTimer=null,analyser=null,vadTimer=null,heardSpeech=false,silenceSince=0;
-let actx=null,micCtx=null,vadSource=null,langTouched=false,elUnlocked=false,starting=false,stopHandled=false,history=[],recStart=0,pendingBlobs=[];
-const PAGE_VERSION=41;
+let actx=null,vadCtx=null,langTouched=false,elUnlocked=false,starting=false,stopHandled=false,history=[];
 const SILENT="data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=";
 function setStatus(s){status.textContent="";status.style.display="none";}
 function langOf(t){return /[\u0600-\u06FF]/.test(t)?"ar":"en";}
@@ -85,45 +85,22 @@ async function fetchT(url,opts,ms,read){
 }
 const fetchJson=(u,o,ms)=>fetchT(u,o,ms,async r=>({ok:r.ok,status:r.status,j:await r.json().catch(()=>({}))}));
 function unlockAudio(){
-  // Playback context is SEPARATE from the microphone VAD context: sharing one
-  // context kept Android in communication mode and routed speech to the earpiece.
   try{
     if(!actx)actx=new (window.AudioContext||window.webkitAudioContext)();
     if(actx.state!=="running")actx.resume().catch(()=>{});
     const b=actx.createBuffer(1,1,22050);const src=actx.createBufferSource();
     src.buffer=b;src.connect(actx.destination);src.start(0);
   }catch(e){}
-  try{if(micCtx&&micCtx.state==="suspended"&&recording)micCtx.resume().catch(()=>{});}catch(e){}
-  // Only touch the media element during a real user gesture; silent-play
-  // attempts outside a gesture can leave it in a rejected state.
-  try{
-    const gestured=!navigator.userActivation||navigator.userActivation.isActive;
-    player.volume=1;player.muted=false;
-    if(gestured&&!elUnlocked){elUnlocked=true;player.loop=true;player.src=SILENT;const pr=player.play();if(pr)pr.catch(()=>{elUnlocked=false;});}
-  }catch(e){}
+  try{player.volume=1;if(!elUnlocked){elUnlocked=true;player.src=SILENT;const pr=player.play();if(pr)pr.catch(()=>{elUnlocked=false;});}}catch(e){}
 }
-async function checkForNewVersion(){
-  // GitHub Pages serves max-age=600: reopening kept the phone on the old
-  // broken page. Fetch fresh (no-store); if a newer page exists, jump to it.
-  try{
-    const r=await fetch(location.pathname+"?u="+Date.now(),{cache:"no-store"});
-    if(!r.ok)return;
-    const t=await r.text();
-    const m=t.match(/<!-- v(\d+) /);
-    if(m&&+m[1]>PAGE_VERSION){
-      const target=location.pathname+"?v="+m[1];
-      if(location.search!=="?v="+m[1])location.replace(target);
-    }
-  }catch(e){}
-}
-setTimeout(checkForNewVersion,700);
-document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")checkForNewVersion();});
 function stopMicTracks(){
   try{if(stream){stream.getTracks().forEach(t=>t.stop());stream=null;}}catch(e){}
 }
 async function ensureMic(){
   if(stream&&stream.active)return;
   stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:true,autoGainControl:true,channelCount:1}});
+  unlockAudio();
+  try{if(actx&&actx.state!=="running")await Promise.race([actx.resume(),new Promise(r=>setTimeout(r,800))]);}catch(e){}
 }
 function pickMime(){
   const list=["audio/webm;codecs=opus","audio/webm","audio/mp4","audio/ogg;codecs=opus"];
@@ -138,42 +115,27 @@ async function startRec(){
   rec=null;
   for(const m of ["audio/webm;codecs=opus","audio/webm","audio/mp4","audio/ogg;codecs=opus",""]){
     try{if(m&&!(window.MediaRecorder&&MediaRecorder.isTypeSupported(m)))continue;
-      rec=new MediaRecorder(stream,m?{mimeType:m}:undefined);break;}catch(e){}
+      rec=new MediaRecorder(stream,m?{mimeType:m,audioBitsPerSecond:64000}:{audioBitsPerSecond:64000});break;}catch(e){}
   }
   if(!rec)throw new Error("no recorder");
-  rec.ondataavailable=e=>{if(e.data&&e.data.size){chunks.push(e.data);chunkVad(e.data.size);}};
+  rec.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data);};
   rec.onstop=onRecStop;
   rec.start(250);
-  recording=true;recStart=Date.now();
-  setStatus("");
+  recording=true;
+  micBtn.textContent="🎤 سامعك";
+  micBtn.classList.add("rec");
+  setStatus("سامعك — اتكلم دلوقتي");
   stopTimer=setTimeout(()=>{if(recording)stopRec();},15000);
   startVad();
 }
-
-function chunkVad(size){
-  // Fallback endpointing when AudioContext is suspended (no tap yet):
-  // opus VBR chunks are large during speech, tiny during silence.
-  if(!recording)return;
-  if(micCtx&&micCtx.state==="running")return; // analyser VAD handles it
-  const now=Date.now();
-  if(size>900){heardSpeech=true;silenceSince=0;}
-  else if(heardSpeech){
-    if(!silenceSince)silenceSince=now;
-    else if(now-silenceSince>900&&now-recStart>1200)stopRec();
-  }else if(now-recStart>9000){
-    // heard nothing: restart listening fresh instead of transcribing silence
-    heardSpeech=false;silenceSince=0;recStart=now;chunks=[];
-  }
-}
 function startVad(){
   try{
-    if(!micCtx)micCtx=new (window.AudioContext||window.webkitAudioContext)();
-    const ctx=micCtx;if(ctx.state!=="running")ctx.resume().catch(()=>{});
-    const src=ctx.createMediaStreamSource(stream);vadSource=src;
+    if(!actx)unlockAudio();const ctx=actx;vadCtx=null;if(ctx.state!=="running")ctx.resume().catch(()=>{});
+    const src=ctx.createMediaStreamSource(stream);
     analyser=ctx.createAnalyser();analyser.fftSize=512;src.connect(analyser);
     const buf=new Uint8Array(analyser.fftSize);let floor=1,n=0,thr=0.02,loud=0;
     vadTimer=setInterval(()=>{
-      if(!recording){clearInterval(vadTimer);try{src.disconnect();if(vadSource===src)vadSource=null;}catch(e){}return;}
+      if(!recording){clearInterval(vadTimer);try{src.disconnect();}catch(e){}return;}
       analyser.getByteTimeDomainData(buf);
       let sum=0;for(let i=0;i<buf.length;i++){const d=(buf[i]-128)/128;sum+=d*d;}
       const rms=Math.sqrt(sum/buf.length);
@@ -188,9 +150,11 @@ function startVad(){
 }
 function stopRec(){
   if(!recording)return;
-  recording=false;busy=true;
+  recording=false;busy=true;micBtn.disabled=true;
   clearTimeout(stopTimer);clearInterval(vadTimer);
-  try{if(vadSource){vadSource.disconnect();vadSource=null;}}catch(e){}
+  try{if(vadCtx){vadCtx.close();vadCtx=null;}}catch(e){}
+  micBtn.classList.remove("rec");
+  micBtn.textContent="🎤 سامعك";
   try{rec.stop();}catch(e){onRecStop();}
 }
 async function onRecStop(){
@@ -200,8 +164,8 @@ async function onRecStop(){
   const myChunks=chunks;chunks=[];
   const type=((rec&&rec.mimeType)||(myChunks.find(c=>c.type)||{}).type||"application/octet-stream").split(";")[0];
   const blob=new Blob(myChunks,{type});
-  busy=true;
-  if(blob.size<200){busy=false;autoListen();return;}
+  busy=true;micBtn.disabled=true;
+  if(blob.size<200){busy=false;micBtn.disabled=false;autoListen();return;}
   try{
     setStatus("بفكّر…");
     const sel=$("lang").value;
@@ -219,7 +183,7 @@ async function onRecStop(){
     await askAndSpeak(question);
   }catch(e){
     autoListen();
-  }finally{busy=false;autoListen();}
+  }finally{busy=false;micBtn.disabled=false;autoListen();}
 }
 async function askAndSpeak(question){
   aEl.textContent="";
@@ -241,7 +205,7 @@ async function askAndSpeak(question){
 function chunksOf(text){
   const parts=text.match(/[^.!؟?\n]+[.!؟?]?/g)||[text];
   const out=[];let cur="";
-  const cap=()=>out.length?290:140;
+  const cap=()=>out.length===0?90:220;
   for(const part of parts){
     let t=part.trim();if(!t)continue;
     while(t.length>cap()){
@@ -256,7 +220,7 @@ function chunksOf(text){
   return out.length?out:[text.slice(0,200)];
 }
 async function fetchTts(part,lang){
-  for(let attempt=0;attempt<1;attempt++){
+  for(let attempt=0;attempt<2;attempt++){
     try{
       const r=await fetchT(W+"/tts",{method:"POST",headers:{"Content-Type":"application/json"},
         body:JSON.stringify({text:part,lang})},20000,async resp=>{
@@ -270,86 +234,55 @@ async function fetchTts(part,lang){
   }
   return null;
 }
+async function playBlob(blob){
+  // 1) WebAudio (context unlocked by the user's tap) — not subject to delayed-autoplay block
+  try{
+    if(!actx)unlockAudio();
+    if(actx.state!=="running")await Promise.race([actx.resume(),new Promise(r=>setTimeout(r,1000))]);
+    if(actx.state!=="running")throw new Error("ctx not running");
+    const buf=await blob.arrayBuffer();
+    const audio=await actx.decodeAudioData(buf.slice(0));
+    await new Promise((res,rej)=>{
+      const src=actx.createBufferSource();src.buffer=audio;
+      const g=actx.createGain();
+      let peak=0;try{const d=audio.getChannelData(0);for(let i=0;i<d.length;i+=7){const v=Math.abs(d[i]);if(v>peak)peak=v;}}catch(e){}
+      g.gain.value=0.82;
+      src.connect(g);g.connect(actx.destination);
+      src.onended=res;src.start(0);
+      setTimeout(res,(audio.duration+2)*1000);
+    });
+    return true;
+  }catch(e){}
+  // 2) audio element fallback
+  try{
+    const url=URL.createObjectURL(blob);
+    player.src=url;player.volume=1;
+    await player.play();
+    await new Promise(res=>{player.onended=res;player.onerror=res;setTimeout(res,60000);});
+    URL.revokeObjectURL(url);
+    return true;
+  }catch(e){}
+  return false;
+}
 async function fetchTtsAuto(part,lang){
-  for(let round=0;round<6;round++){
+  for(let round=0;round<4;round++){
     const blob=await fetchTts(part,lang);
     if(blob)return blob;
     await new Promise(r=>setTimeout(r,700));
   }
   return null;
 }
-async function playViaElement(blob){
-  const url=URL.createObjectURL(blob);
-  try{
-    player.loop=false;player.volume=1;player.muted=false;
-    const ended=new Promise(res=>{player.onended=res;player.onerror=res;});
-    player.src=url;
-    await player.play();
-    await Promise.race([ended,new Promise(res=>setTimeout(res,90000))]);
-    keepAudioSession();
-    return true;
-  }catch(e){return false;}finally{URL.revokeObjectURL(url);}
-}
-function keepAudioSession(){
-  // Keep the media element playing silence so Android stays on the media
-  // route (loudspeaker) and later answers play without a new gesture.
-  try{
-    if(!elUnlocked)return;
-    player.loop=true;player.volume=1;player.muted=false;
-    if(player.src!==SILENT)player.src=SILENT;
-    const pr=player.play();if(pr)pr.catch(()=>{});
-  }catch(e){}
-}
-async function playViaWebAudio(blob){
-  try{
-    if(!actx)unlockAudio();
-    if(actx.state!=="running")await Promise.race([actx.resume(),new Promise(r=>setTimeout(r,600))]);
-    if(actx.state!=="running")return false;
-    const buf=await blob.arrayBuffer();
-    const audio=await actx.decodeAudioData(buf.slice(0));
-    await new Promise(res=>{
-      const src=actx.createBufferSource();src.buffer=audio;
-      const g=actx.createGain();const t0=actx.currentTime;
-      // Server voice peaks near 0.35: boost through a compressor so it is
-      // clearly audible on the phone speaker without clipping noise.
-      const comp=actx.createDynamicsCompressor();
-      comp.threshold.value=-20;comp.knee.value=18;comp.ratio.value=5;
-      comp.attack.value=0.004;comp.release.value=0.18;
-      g.gain.setValueAtTime(0,t0);g.gain.linearRampToValueAtTime(1.9,t0+0.02);
-      g.gain.setValueAtTime(1.9,Math.max(t0+0.02,t0+audio.duration-0.08));
-      g.gain.linearRampToValueAtTime(0,t0+audio.duration);
-      src.connect(g);g.connect(comp);comp.connect(actx.destination);
-      src.onended=res;src.start(0);setTimeout(res,(audio.duration+2)*1000);
-    });
-    return true;
-  }catch(e){return false;}
-}
 async function playBlobAuto(blob){
-  for(let attempt=0;attempt<3;attempt++){
-    if(await playViaElement(blob))return true;
-    if(await playViaWebAudio(blob))return true;
-    await new Promise(r=>setTimeout(r,500));
-  }
-  // Browser blocked sound before any touch: keep the answer and play it
-  // automatically on the next touch anywhere on the page. No button.
-  pendingBlobs.push(blob);
-  return false;
-}
-async function flushPending(){
-  if(!pendingBlobs.length)return;
-  const q=pendingBlobs;pendingBlobs=[];
-  for(const b of q){
+  for(let attempt=0;attempt<15;attempt++){
     unlockAudio();
-    if(await playViaElement(b))continue;
-    if(await playViaWebAudio(b))continue;
-    pendingBlobs.push(b);
+    try{if(actx&&actx.state!=="running")await Promise.race([actx.resume(),new Promise(r=>setTimeout(r,700))]);}catch(e){}
+    if(await playBlob(blob))return true;
+    await new Promise(r=>setTimeout(r,800));
   }
+  return false;
 }
 async function speak(text,lang){
   stopMicTracks();
-  try{if(vadSource){vadSource.disconnect();vadSource=null;}}catch(e){}
-  try{if(micCtx&&micCtx.state==="running")await micCtx.suspend();}catch(e){}
-  try{if(navigator.audioSession)navigator.audioSession.type="playback";}catch(e){}
   setStatus("بيتكلم…");
   try{vid.currentTime=0;vid.play().catch(()=>{});}catch(e){}
   const clean=String(text).replace(/```[\s\S]*?```/g," ").replace(/!?\[([^\]]*)\]\([^)]*\)/g,"$1").replace(/https?:\/\/\S+/g," ").replace(/\S+@\S+/g," ").replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}]/gu," ").replace(/[\\/\[\](){}<>#*_`~|@$%^&+=:;\"\'«»•·\u2013\u2014\u2212-]/g," ").replace(/([.!؟?،,])\1+/g,"$1").replace(/\s+([.!؟?،,])/g,"$1").replace(/\s+/g," ").trim();
@@ -364,30 +297,26 @@ async function speak(text,lang){
   try{vid.pause();}catch(e){}
   setStatus("");autoListen();
 }
-document.addEventListener("pointerdown",()=>{unlockAudio();flushPending();},{passive:true});
+document.addEventListener("pointerdown",unlockAudio,{passive:true});
+micBtn.onclick=async()=>{
+  if(starting)return;
+  if(recording){stopRec();return;}
+  if(busy)return;
+  starting=true;
+  try{await startRec();}
+  catch(e){stopMicTracks();setStatus("اسمح بالميكروفون من المتصفح وبعدين دوس تاني");}
+  finally{starting=false;}
+};
 $("ask").onclick=async()=>{
   const question=$("q").value.trim();if(!question||busy||recording||starting)return;
-  busy=true;
+  busy=true;micBtn.disabled=true;
   try{unlockAudio();await askAndSpeak(question);}
-  finally{busy=false;autoListen();}
+  finally{busy=false;micBtn.disabled=false;autoListen();}
 };
 $("lang").addEventListener("change",()=>{langTouched=true;});
 $("q").addEventListener("keydown",e=>{if(e.key!=="Enter")return;e.preventDefault();if(e.isComposing||e.repeat)return;$("ask").click();});
 document.addEventListener("pointerup",unlockAudio,{passive:true});
-document.addEventListener("touchend",unlockAudio,{passive:true});
-document.addEventListener("click",unlockAudio,{passive:true});
 fetch(W+"/",{cache:"no-store"}).catch(()=>{});
-// Prefetch a short greeting so the first touch anywhere speaks instantly,
-// proving voice works and unlocking playback for every later answer.
-let greetBlob=null,greeted=false;
-fetchTts("أنا سامعك، اسألني أي سؤال.","ar").then(b=>{greetBlob=b;}).catch(()=>{});
-document.addEventListener("pointerdown",async()=>{
-  if(greeted||busy||recording)return;greeted=true;
-  unlockAudio();
-  if(pendingBlobs.length)return;
-  const b=greetBlob||await fetchTts("أنا سامعك، اسألني أي سؤال.","ar");
-  if(b&&!busy){stopMicTracks();await playBlobAuto(b);autoListen();}
-},{passive:true});
 
 // --- original hologram / upload / GitHub controls ---
 const holo=$("holo"),holoBtn=$("holoBtn"),holoClose=$("holoClose");
