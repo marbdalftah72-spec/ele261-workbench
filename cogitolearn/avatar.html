@@ -2846,7 +2846,7 @@ try{if(window.__avatarTest)window.__avatarTest.ask=ask;}catch(e){}
 (function(){
 'use strict';
 var WORKER='https://cogitolearn-answer.marbdalftah72.workers.dev';
-var VERSION='v24-20261218-clean-voice';
+var VERSION='v25-20261219-server-voice-webaudio';
 /* v21 NO FEMALE EVER: device speechSynthesis is disabled as a voice source.
    Older layers could pick an unnamed/default (female) device voice, and
    name matching has holes (Amanda/Erica contain male substrings). The only
@@ -2906,7 +2906,7 @@ function unlock8(){
   audioReady=true;
  }catch(e){}
  try{var AC=window.AudioContext||window.webkitAudioContext;
-  if(AC){window.__ac8=window.__ac8||new AC();if(window.__ac8.state==='suspended')window.__ac8.resume();}}catch(e){}
+  if(AC){window.__ac8=window.__ac8||new AC();if(window.__ac8.state==='suspended')window.__ac8.resume();try{var _b=window.__ac8.createBuffer(1,1,22050);var _src=window.__ac8.createBufferSource();_src.buffer=_b;_src.connect(window.__ac8.destination);_src.start(0);}catch(e){}}}catch(e){}
  try{if(window.speechSynthesis)speechSynthesis.resume();}catch(e){} /* v20: never prime with default voice */
  if(pending8&&!speaking){var q=pending8;pending8=null;speak8(q.text,false,q.lang);}
 }
@@ -2931,7 +2931,31 @@ function parts8(text){
  return out.filter(Boolean);
 }
 function playBlob8(blob,gen){
+ /* v25: WebAudio playback (unlocked by tap) — media-element autoplay was
+    silently blocked on the phone after async TTS fetch. */
  return new Promise(function(resolve){
+  var AC=window.AudioContext||window.webkitAudioContext;
+  if(AC){
+   window.__ac8=window.__ac8||new AC();
+   var ac=window.__ac8;
+   var doneW=false,finishW=function(ok){if(doneW)return;doneW=true;resolve(ok)};
+   var tryPlay=function(){
+    blob.arrayBuffer().then(function(ab){return ac.decodeAudioData(ab)}).then(function(buf){
+     if(gen!==speakGen8){finishW(false);return}
+     try{if(window.__src8)window.__src8.stop()}catch(e){}
+     var src=ac.createBufferSource();src.buffer=buf;window.__src8=src;
+     var g=ac.createGain();g.gain.value=1;src.connect(g);g.connect(ac.destination);
+     var t0=ac.currentTime;try{g.gain.setValueAtTime(1,t0+Math.max(0,buf.duration-0.07));g.gain.linearRampToValueAtTime(0,t0+buf.duration);}catch(e){}
+     src.onended=function(){finishW(true)};
+     try{startMove()}catch(e){}status8('بيتكلم…');
+     src.start(0);
+     setTimeout(function(){finishW(true)},(buf.duration+2)*1000);
+    }).catch(function(){finishW(false)});
+   };
+   if(ac.state==='suspended'){ac.resume().then(tryPlay).catch(tryPlay)}else tryPlay();
+   return;
+  }
+
   var url=URL.createObjectURL(blob),done=false;
   var finish=function(ok){if(done)return;done=true;
    voiceEl.onended=null;voiceEl.onerror=null;voiceEl.onplaying=null;
@@ -3048,7 +3072,7 @@ async function speak8(text,isGreeting,langHint){
   var parts=parts8(text),tl=lang;
   var serverSynth=function(t){
    var ctl=('AbortController'in window)?new AbortController():null;
-   var tm=ctl?setTimeout(function(){ctl.abort()},3500):null;
+   var tm=ctl?setTimeout(function(){ctl.abort()},14000):null;
    return fetch(WORKER+'/tts',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({text:t,lang:tl}),signal:ctl?ctl.signal:undefined}).then(function(r){
      if(!r.ok)throw new Error('tts '+r.status);return r.blob();
@@ -3064,10 +3088,8 @@ async function speak8(text,isGreeting,langHint){
    /* One voice per session: Edge ar-EG-ShakirNeural / en-US-ChristopherNeural
       while it works. If Edge fails or is slow (>4s), fallbackSpeak speaks
       automatically in the device voice and locks it for the session. */
-   if(window.__edgeDead8)return Promise.resolve(null);
-   var tryEdge=function(){return Promise.race([edgeSynth(parts[i],tl),
-    new Promise(function(_,rej){setTimeout(function(){rej(new Error('edge slow'))},2600)})])};
-   return tryEdge()
+   /* v25 server male voice FIRST (Edge websocket hangs/fails on phone) */
+   return serverSynth(parts[i])
     .then(function(b){if(b)window.__ttsCache[ck]=b;return b})
     .catch(function(){return null});
   };
