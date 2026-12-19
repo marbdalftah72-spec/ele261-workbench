@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- v30: full original v26 design/background/hologram button restored; only the v28 voice fix script (WebAudio tap-unlock, mic stopped before speaking, tap-to-hear, male server voice) replaces the old layered scripts. --><html lang="ar" dir="rtl"><head><meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate"><meta http-equiv="Pragma" content="no-cache"><meta charset="utf-8">
+<!-- v32 (100-agent voice review, design unchanged): full original v26 design/background/hologram button restored; only the v28 voice fix script (WebAudio tap-unlock, mic stopped before speaking, tap-to-hear, male server voice) replaces the old layered scripts. --><html lang="ar" dir="rtl"><head><meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate"><meta http-equiv="Pragma" content="no-cache"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#000">
 <title>CogitoLearn</title><style>
 *{box-sizing:border-box}html,body{overflow-x:hidden}body{margin:0;background:#000;color:#fff;font-family:system-ui,Arial}
@@ -75,29 +75,31 @@ const W="https://cogitolearn-answer.marbdalftah72.workers.dev";
 const $=id=>document.getElementById(id);
 const status=$("status"),aEl=$("ans"),micBtn=$("mic"),player=$("player"),vid=$("vid");let evidence="",sourceName="";
 let stream=null,rec=null,chunks=[],recording=false,busy=false,stopTimer=null,analyser=null,vadTimer=null,heardSpeech=false,silenceSince=0;
-let actx=null,pendingBlob=null,pendingLang='ar';
+let actx=null,pendingBlob=null,pendingLang='ar',vadCtx=null,langTouched=false,elUnlocked=false,starting=false,stopHandled=false,pendingText='',history=[];
 const SILENT="data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=";
 function setStatus(s){status.textContent=s;}
 function langOf(t){return /[\u0600-\u06FF]/.test(t)?"ar":"en";}
-async function fetchT(url,opts,ms){
+async function fetchT(url,opts,ms,read){
   const c=new AbortController();const id=setTimeout(()=>c.abort(),ms);
-  try{return await fetch(url,{...opts,signal:c.signal});}finally{clearTimeout(id);}
+  try{const r=await fetch(url,{...opts,signal:c.signal});return read?await read(r):r;}
+  finally{clearTimeout(id);}
 }
+const fetchJson=(u,o,ms)=>fetchT(u,o,ms,async r=>({ok:r.ok,status:r.status,j:await r.json().catch(()=>({}))}));
 function unlockAudio(){
   try{
     if(!actx)actx=new (window.AudioContext||window.webkitAudioContext)();
-    if(actx.state==="suspended")actx.resume();
+    if(actx.state!=="running")actx.resume().catch(()=>{});
     const b=actx.createBuffer(1,1,22050);const src=actx.createBufferSource();
     src.buffer=b;src.connect(actx.destination);src.start(0);
   }catch(e){}
-  try{player.volume=1;}catch(e){}
+  try{player.volume=1;if(!elUnlocked){elUnlocked=true;player.src=SILENT;const pr=player.play();if(pr)pr.catch(()=>{elUnlocked=false;});}}catch(e){}
 }
 function stopMicTracks(){
   try{if(stream){stream.getTracks().forEach(t=>t.stop());stream=null;}}catch(e){}
 }
 async function ensureMic(){
   if(stream&&stream.active)return;
-  stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}});
+  stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:true,autoGainControl:true,channelCount:1}});
 }
 function pickMime(){
   const list=["audio/webm;codecs=opus","audio/webm","audio/mp4","audio/ogg;codecs=opus"];
@@ -108,8 +110,13 @@ async function startRec(){
   unlockAudio();
   await ensureMic();
   chunks=[];heardSpeech=false;silenceSince=0;
-  const mime=pickMime();
-  rec=mime?new MediaRecorder(stream,{mimeType:mime}):new MediaRecorder(stream);
+  stopHandled=false;
+  rec=null;
+  for(const m of ["audio/webm;codecs=opus","audio/webm","audio/mp4","audio/ogg;codecs=opus",""]){
+    try{if(m&&!(window.MediaRecorder&&MediaRecorder.isTypeSupported(m)))continue;
+      rec=new MediaRecorder(stream,m?{mimeType:m,audioBitsPerSecond:64000}:{audioBitsPerSecond:64000});break;}catch(e){}
+  }
+  if(!rec)throw new Error("no recorder");
   rec.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data);};
   rec.onstop=onRecStop;
   rec.start(250);
@@ -122,43 +129,56 @@ async function startRec(){
 }
 function startVad(){
   try{
-    const ctx=new (window.AudioContext||window.webkitAudioContext)();
+    if(!actx)unlockAudio();const ctx=actx;vadCtx=null;if(ctx.state!=="running")ctx.resume().catch(()=>{});
     const src=ctx.createMediaStreamSource(stream);
     analyser=ctx.createAnalyser();analyser.fftSize=512;src.connect(analyser);
-    const buf=new Uint8Array(analyser.fftSize);
+    const buf=new Uint8Array(analyser.fftSize);let floor=1,n=0,thr=0.02,loud=0;
     vadTimer=setInterval(()=>{
-      if(!recording){clearInterval(vadTimer);try{ctx.close();}catch(e){}return;}
+      if(!recording){clearInterval(vadTimer);try{src.disconnect();}catch(e){}return;}
       analyser.getByteTimeDomainData(buf);
       let sum=0;for(let i=0;i<buf.length;i++){const d=(buf[i]-128)/128;sum+=d*d;}
       const rms=Math.sqrt(sum/buf.length);
-      if(rms>0.045){heardSpeech=true;silenceSince=0;}
-      else if(heardSpeech){
+      if(n++<5){floor=Math.min(floor,rms);thr=Math.min(0.09,Math.max(0.02,floor*2.2));}
+      if(rms>thr&&++loud>=2){heardSpeech=true;silenceSince=0;}
+      else{loud=0;if(heardSpeech){
         if(!silenceSince)silenceSince=Date.now();
         else if(Date.now()-silenceSince>1400)stopRec();
-      }
+      }}
     },120);
   }catch(e){}
 }
 function stopRec(){
   if(!recording)return;
-  recording=false;
+  recording=false;busy=true;micBtn.disabled=true;
   clearTimeout(stopTimer);clearInterval(vadTimer);
+  try{if(vadCtx){vadCtx.close();vadCtx=null;}}catch(e){}
   micBtn.classList.remove("rec");
   micBtn.textContent="🎤 اسأل بصوتك";
   try{rec.stop();}catch(e){onRecStop();}
 }
 async function onRecStop(){
+  if(stopHandled)return;stopHandled=true;
+  recording=false;clearTimeout(stopTimer);clearInterval(vadTimer);
   stopMicTracks();
-  const type=(rec&&rec.mimeType)||"audio/webm";
-  const blob=new Blob(chunks,{type});
-  if(blob.size<800){setStatus("ما سمعتش حاجة — دوس واسأل تاني");return;}
+  const myChunks=chunks;chunks=[];
+  const type=((rec&&rec.mimeType)||(myChunks.find(c=>c.type)||{}).type||"application/octet-stream").split(";")[0];
+  const blob=new Blob(myChunks,{type});
   busy=true;micBtn.disabled=true;
+  if(blob.size<200){setStatus("ما سمعتش حاجة — دوس واسأل تاني");busy=false;micBtn.disabled=false;return;}
   try{
     setStatus("بفكّر…");
-    const tr=await fetchT(W+"/transcribe",{method:"POST",headers:{"Content-Type":type},body:blob},25000);
-    const tj=await tr.json().catch(()=>({}));
-    const question=(tj.text||"").trim();
+    const sel=$("lang").value;
+    const lp=langTouched?(sel==="ar-EG"?"?lang=ar":sel==="en-US"?"?lang=en":""):"";
+    let question="";
+    for(let a=0;a<2&&!question;a++){
+      try{
+        const r=await fetchJson(W+"/transcribe"+lp,{method:"POST",headers:{"Content-Type":type},body:blob},20000);
+        question=((r.j&&(r.j.text||r.j.transcript))||"").trim();
+        if(!r.ok&&a===0)await new Promise(r2=>setTimeout(r2,600));
+      }catch(e){if(a===0)await new Promise(r2=>setTimeout(r2,600));}
+    }
     if(!question)throw new Error("empty transcript");
+    $("q").value=question;
     await askAndSpeak(question);
   }catch(e){
     setStatus("حصلت مشكلة في السمع — دوس واسأل تاني");
@@ -167,40 +187,68 @@ async function onRecStop(){
 async function askAndSpeak(question){
   aEl.textContent="";
   setStatus("بفكّر…");
-  const sel=$("lang").value;const lang=sel==="ar-EG"?"ar":sel==="en-US"?"en":langOf(question);
+  const sel=$("lang").value;const lang=langTouched?(sel==="ar-EG"?"ar":sel==="en-US"?"en":langOf(question)):langOf(question);
   let answer="";
-  try{
-    const r=await fetchT(W+"/ask",{method:"POST",headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({question,lang,evidence,sourceName})},20000);
-    const j=await r.json().catch(()=>({}));
-    answer=(j.answer||"").trim();
-  }catch(e){}
+  for(let attempt=0;attempt<2&&!answer;attempt++){
+    try{
+      const r=await fetchJson(W+"/ask",{method:"POST",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({question,lang,evidence,sourceName,history})},15000);
+      answer=((r.j&&r.j.answer)||"").trim();
+    }catch(e){}
+  }
   if(!answer)answer=lang==="ar"?"معلش، ما قدرتش أجاوب دلوقتي. اسألني تاني.":"Sorry, I could not answer right now. Please ask again.";
   aEl.textContent=answer;
+  history.push({q:question,a:answer});history=history.slice(-2);
   await speak(answer,langOf(answer));
 }
 function chunksOf(text){
   const parts=text.match(/[^.!؟?\n]+[.!؟?]?/g)||[text];
   const out=[];let cur="";
+  const cap=()=>out.length===0?45:220;
   for(const part of parts){
-    const t=part.trim();if(!t)continue;
-    if((cur+" "+t).length>200&&cur){out.push(cur);cur=t;}else cur=cur?cur+" "+t:t;
-    while(cur.length>240){out.push(cur.slice(0,240));cur=cur.slice(240);}
+    let t=part.trim();if(!t)continue;
+    while(t.length>cap()){
+      let cut=t.lastIndexOf(" ",cap());if(cut<20)cut=cap();
+      if(cur){out.push(cur);cur="";}
+      out.push(t.slice(0,cut).trim());t=t.slice(cut).trim();
+    }
+    if(!t)continue;
+    if((cur+" "+t).length>cap()&&cur){out.push(cur);cur=t;}else cur=cur?cur+" "+t:t;
   }
   if(cur)out.push(cur);
   return out.length?out:[text.slice(0,200)];
+}
+async function fetchTts(part,lang){
+  for(let attempt=0;attempt<2;attempt++){
+    try{
+      const r=await fetchT(W+"/tts",{method:"POST",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({text:part,lang})},20000,async resp=>{
+          if(!resp.ok)throw new Error("tts "+resp.status);
+          return resp.blob();
+        });
+      const blob=r;
+      if(blob.size<500)throw new Error("tts empty");
+      return blob;
+    }catch(e){}
+  }
+  return null;
 }
 async function playBlob(blob){
   // 1) WebAudio (context unlocked by the user's tap) — not subject to delayed-autoplay block
   try{
     if(!actx)unlockAudio();
-    if(actx.state==="suspended")await actx.resume();
+    if(actx.state!=="running")await Promise.race([actx.resume(),new Promise(r=>setTimeout(r,1000))]);
+    if(actx.state!=="running")throw new Error("ctx not running");
     const buf=await blob.arrayBuffer();
-    const audio=await actx.decodeAudioData(buf);
+    const audio=await actx.decodeAudioData(buf.slice(0));
     await new Promise((res,rej)=>{
       const src=actx.createBufferSource();src.buffer=audio;
-      const g=actx.createGain();g.gain.value=1;
-      src.connect(g);g.connect(actx.destination);
+      const g=actx.createGain();
+      let peak=0;try{const d=audio.getChannelData(0);for(let i=0;i<d.length;i+=7){const v=Math.abs(d[i]);if(v>peak)peak=v;}}catch(e){}
+      g.gain.value=peak>0?Math.min(3,Math.max(1,0.89/peak)):1;
+      const comp=actx.createDynamicsCompressor();
+      comp.threshold.value=-3;comp.ratio.value=20;comp.attack.value=0.003;comp.release.value=0.25;
+      src.connect(g);g.connect(comp);comp.connect(actx.destination);
       src.onended=res;src.start(0);
       setTimeout(res,(audio.duration+2)*1000);
     });
@@ -222,21 +270,22 @@ async function speak(text,lang){
   setStatus("بيتكلم…");
   $("hear").style.display="none";
   try{vid.currentTime=0;vid.play().catch(()=>{});}catch(e){}
-  const parts=chunksOf(text);
-  for(const part of parts){
-    let blob=null;
-    try{
-      const r=await fetchT(W+"/tts",{method:"POST",headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({text:part,lang})},30000);
-      if(!r.ok)throw new Error("tts "+r.status);
-      blob=await r.blob();
-      if(blob.size<500)throw new Error("tts empty");
-    }catch(e){blob=null;}
-    if(!blob)continue;
+  const clean=String(text).replace(/```[\s\S]*?```/g," ").replace(/!?\[([^\]]*)\]\([^)]*\)/g,"$1").replace(/https?:\/\/\S+/g," ").replace(/[#*_`~|]/g," ").replace(/\s+/g," ").trim();
+  const parts=chunksOf(clean||text);
+  let nextP=parts.length?fetchTts(parts[0],lang):null;
+  for(let i=0;i<parts.length;i++){
+    const blob=await nextP;
+    nextP=i+1<parts.length?fetchTts(parts[i+1],lang):null;
+    if(!blob){
+      pendingBlob=null;pendingText=parts.slice(i).join(" ");pendingLang=lang;
+      $("hear").style.display="block";
+      setStatus("الصوت ما اشتغلش — دوس الزر الأخضر");
+      try{vid.pause();}catch(e){}
+      return;
+    }
     const ok=await playBlob(blob);
     if(!ok){
-      // guaranteed path: user tap plays the stored answer immediately
-      pendingBlob=blob;pendingLang=lang;
+      pendingBlob=blob;pendingText=parts.slice(i+1).join(" ");pendingLang=lang;
       $("hear").style.display="block";
       setStatus("دوس الزر الأخضر عشان تسمع الإجابة");
       try{vid.pause();}catch(e){}
@@ -248,35 +297,47 @@ async function speak(text,lang){
 }
 $("hear").onclick=async()=>{
   unlockAudio();
-  if(!pendingBlob)return;
+  if(!pendingBlob&&!pendingText)return;
   $("hear").style.display="none";
-  setStatus("بيتكلم…");
-  try{vid.currentTime=0;vid.play().catch(()=>{});}catch(e){}
-  const ok=await playBlob(pendingBlob);
-  try{vid.pause();}catch(e){}
-  setStatus(ok?"دوس الزر واسأل تاني":"الصوت ما اشتغلش — الإجابة مكتوبة فوق");
+  const blob=pendingBlob,rest=pendingText,lg=pendingLang;
+  pendingBlob=null;pendingText="";
+  if(blob){
+    setStatus("بيتكلم…");
+    try{vid.currentTime=0;vid.play().catch(()=>{});}catch(e){}
+    const ok=await playBlob(blob);
+    try{vid.pause();}catch(e){}
+    if(!ok){pendingBlob=blob;pendingText=rest;$("hear").style.display="block";setStatus("الصوت ما اشتغلش — دوس تاني");return;}
+    if(rest){await speak(rest,lg);return;}
+    setStatus("دوس الزر واسأل تاني");
+  }else{
+    await speak(rest,lg);
+  }
 };
 document.addEventListener("pointerdown",unlockAudio,{passive:true});
 micBtn.onclick=async()=>{
+  if(starting)return;
+  if(recording){stopRec();return;}
   if(busy)return;
-  try{
-    if(recording)stopRec();else await startRec();
-  }catch(e){
-    setStatus("اسمح بالميكروفون من المتصفح وبعدين دوس تاني");
-  }
+  starting=true;
+  try{await startRec();}
+  catch(e){stopMicTracks();setStatus("اسمح بالميكروفون من المتصفح وبعدين دوس تاني");}
+  finally{starting=false;}
 };
 $("ask").onclick=async()=>{
-  const question=$("q").value.trim();if(!question||busy)return;
+  const question=$("q").value.trim();if(!question||busy||recording||starting)return;
   busy=true;micBtn.disabled=true;
   try{unlockAudio();await askAndSpeak(question);}
   finally{busy=false;micBtn.disabled=false;}
 };
-$("q").addEventListener("keydown",e=>{if(e.key==="Enter")$("ask").click();});
+$("lang").addEventListener("change",()=>{langTouched=true;});
+$("q").addEventListener("keydown",e=>{if(e.key!=="Enter")return;e.preventDefault();if(e.isComposing||e.repeat)return;$("ask").click();});
+document.addEventListener("pointerup",unlockAudio,{passive:true});
+fetch(W+"/",{cache:"no-store"}).catch(()=>{});
 
 // --- original hologram / upload / GitHub controls ---
 const holo=$("holo"),holoBtn=$("holoBtn"),holoClose=$("holoClose");
 let holoVids=[],wake=null,hideT=null;
-function buildHolo(){if(holoVids.length)return;["t","b","l","r"].forEach(c=>{const v=document.createElement("video");v.className="hv "+c;v.muted=true;v.loop=true;v.playsInline=true;v.src=vid.currentSrc||vid.src;holo.insertBefore(v,holoClose);holoVids.push(v);});}
+function buildHolo(){if(holoVids.length)return;["t","b","l","r"].forEach(c=>{const v=document.createElement("video");v.className="hv "+c;v.setAttribute("muted","");v.defaultMuted=true;v.muted=true;v.volume=0;v.setAttribute("playsinline","");v.loop=true;v.playsInline=true;v.src=vid.currentSrc||vid.src;holo.insertBefore(v,holoClose);holoVids.push(v);});}
 function holoPlay(p){holoVids.forEach(v=>{try{p?v.play().catch(()=>{}):v.pause();}catch(e){}});}
 const _speak=speak;
 speak=async function(t,l){holoPlay(true);try{await _speak(t,l);}finally{holoPlay(false);}};
@@ -298,5 +359,6 @@ $("file").addEventListener("change",async e=>{
  try{if(f.size<2000000&&(f.type.startsWith("text")||/\.(txt|md|csv|json|html|xml|srt|py)$/i.test(f.name)))evidence=(await f.text()).slice(0,6000);}catch(err){}
  const chip=$("chip");chip.style.display="block";chip.textContent="✓ "+f.name;
  setStatus("الملف جاهز — اسأل دلوقتي");});
+$("paste").addEventListener("input",e=>{evidence=e.target.value.slice(0,6000);sourceName=evidence.trim()?"نص ملصوق":"";});
 setStatus("دوس اسأل بصوتك");
 </script></body></html>
