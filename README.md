@@ -46,3 +46,25 @@ Member 1 + Member 2 work package — research, dataset, preprocessing, and the u
 Member 3: **Convolutional Autoencoder** · Member 4: **PatchCore**.
 Each submits **7 outputs** in the unified 9-field results format: predictions file, image-level anomaly scores, pixel-level anomaly maps, the matching ground truth, initial evaluation results, visual examples, and run files with documentation.
 **Deadline: December 5.** Final unified evaluation: **December 6**.
+
+
+---
+
+## 📸 Project Snapshot
+
+<p align="center">
+  <a href="https://marbdalftah72-spec.github.io/ele261-workbench/">
+    <img src="https://capsule-render.vercel.app/api?type=waving&color=0:0f172a,50:1e3a8a,100:2563eb&height=180&section=header&text=ELE261%20Workbench&fontSize=38&fontColor=ffffff&fontAlignY=38&desc=Image%20Processing%20%7C%20Defect%20Detection%20%7C%20OpenCV&descAlignY=58&descSize=16" alt="ELE261 Workbench project cover" />
+  </a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/marbdalftah72-spec/ele261-workbench">
+    <img src="https://github-readme-stats.vercel.app/api/pin/?username=marbdalftah72-spec&repo=ele261-workbench&theme=tokyonight&hide_border=true" alt="ELE261 Workbench repository card" />
+  </a>
+</p>
+
+<p align="center">
+  <a href="https://marbdalftah72-spec.github.io/portfolio/">🌐 Portfolio</a> ·
+  <a href="https://github.com/marbdalftah72-spec">🐙 GitHub Profile</a>
+</p>
