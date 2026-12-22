@@ -68,3 +68,9 @@ Each submits **7 outputs** in the unified 9-field results format: predictions fi
   <a href="https://marbdalftah72-spec.github.io/portfolio/">🌐 Portfolio</a> ·
   <a href="https://github.com/marbdalftah72-spec">🐙 GitHub Profile</a>
 </p>
+
+## More projects
+
+- [arabic-ai-support-platform](https://github.com/marbdalftah72-spec/arabic-ai-support-platform) — Arabic customer-support platform in Python: TF-IDF retrieval, cited answers and human escalation.
+- [inventory-optimization-rl](https://github.com/marbdalftah72-spec/inventory-optimization-rl) — warehouse inventory optimization with tabular Q-learning, DQN and PPO, benchmarked against base-stock policies.
+- [portfolio](https://github.com/marbdalftah72-spec/portfolio) — portfolio site repository; live site: [marbdalftah72-spec.github.io/portfolio](https://marbdalftah72-spec.github.io/portfolio/).
