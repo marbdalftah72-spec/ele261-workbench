@@ -1,0 +1,31 @@
+# CODEOWNERS — review routing for ele261-workbench
+# Order matters: for each file, the LAST matching pattern decides its owners.
+# Keep the catch-all first and the most specific, highest-risk paths last.
+# Owners must have write access to this repository.
+
+# Default owner: every change is reviewed by the maintainer.
+*                       @marbdalftah72-spec
+
+# Documentation and project narrative.
+/docs/                  @marbdalftah72-spec
+*.md                    @marbdalftah72-spec
+
+# Application and avatar surfaces.
+/app/                   @marbdalftah72-spec
+/avatar/                @marbdalftah72-spec
+/cogitolearn/           @marbdalftah72-spec
+
+# Evaluation and dataset decisions: metrics and data protocol changes
+# must never merge without maintainer review.
+/evaluation.py          @marbdalftah72-spec
+/dataset_decision.md    @marbdalftah72-spec
+
+# Dependencies and environment: supply-chain decisions.
+requirements*.txt       @marbdalftah72-spec
+pyproject.toml          @marbdalftah72-spec
+Dockerfile              @marbdalftah72-spec
+
+# Automation and governance: workflows run with repository credentials,
+# so they get the strictest, last-word ownership.
+/.github/workflows/     @marbdalftah72-spec
+/.github/CODEOWNERS     @marbdalftah72-spec
