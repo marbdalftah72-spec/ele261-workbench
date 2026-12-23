@@ -1,0 +1,37 @@
+cff-version: 1.2.0
+message: "If you use this work, please cite it as below."
+title: "Automated Defect Detection in Industrial Products (ELE 261 Workbench)"
+abstract: >-
+  Image-processing workbench for industrial defect detection: dataset
+  selection and preparation (MVTec AD metal_nut), baseline versus enhanced
+  preprocessing (CLAHE and Gaussian filtering), a unified evaluation
+  protocol with a shared evaluation script, and dependency-free evaluation
+  metrics with unit tests. Thresholds are tuned on the Validation split
+  only; the Final Test split is opened once for reporting.
+authors:
+  - name: "Ammar"
+repository-code: "https://github.com/marbdalftah72-spec/ele261-workbench"
+url: "https://marbdalftah72-spec.github.io/ele261-workbench/"
+keywords:
+  - computer-vision
+  - image-processing
+  - defect-detection
+  - anomaly-detection
+  - patchcore
+  - convolutional-autoencoder
+  - opencv
+  - python
+references:
+  - type: conference-paper
+    title: "MVTec AD -- A Comprehensive Real-World Dataset for Unsupervised Anomaly Detection"
+    authors:
+      - family-names: "Bergmann"
+        given-names: "Paul"
+      - family-names: "Fauser"
+        given-names: "Michael"
+      - family-names: "Sattlegger"
+        given-names: "David"
+      - family-names: "Steger"
+        given-names: "Carsten"
+    year: 2019
+    doi: "10.1109/CVPR.2019.00982"
